@@ -139,6 +139,10 @@ def show(root, app, keys):
 
     def analyze():
         if not raw:
+            tips.set("請先完成一次語音輸入，再按「更新紀錄」。")
+            return
+        if app.polisher.is_api_mode or not app.polisher.is_loaded:
+            tips.set("請切換至本機校對並從系統匣預熱模型，再按分析。")
             return
         source = raw
         results = queue.Queue()
@@ -162,6 +166,10 @@ def show(root, app, keys):
                     tips.set("分析未完成，請確認本機千問已載入，或改用比對修正。")
                 else:
                     display(items + differences(raw, edit.get("1.0", "end-1c")))
+                    if not items:
+                        tips.set("千問沒有新建議。" + ("下方是文字比對結果。" if pairs else "可手動填寫。"))
+                    else:
+                        tips.set(f"千問提出 {len(items)} 筆建議，請在下方選擇並確認。")
 
         threading.Thread(target=worker, daemon=True).start()
         poll()
@@ -251,7 +259,7 @@ def show(root, app, keys):
             alert("無法儲存設定，請確認設定檔可寫入。")
         enabled.set(app.cfg.dictation_log is True)
 
-    ttk.Checkbutton(row(privacy), text="保存辨識文字日誌（預設關閉）",
+    ttk.Checkbutton(row(privacy), text="保存辨識文字日誌",
                     variable=enabled, command=change_logging).pack(side="left")
     label(privacy, "開啟後從下一次錄音開始，將原文、規則處理、AI 校對與最終文字存為本機明文。")
     label(privacy, "不保存錄音。保留今天及前六天，啟動和跨日時自動清理。")
