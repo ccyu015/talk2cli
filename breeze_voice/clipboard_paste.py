@@ -411,11 +411,16 @@ def send_ctrl_v() -> None:
     send_paste_chord("ctrl+v")
 
 
+def foreground_handle() -> int:
+    return int(user32.GetForegroundWindow() or 0)
+
+
 def paste_text_at_cursor(
     text: str,
     restore: bool = True,
     restore_delay_ms: int = 280,
     smart_terminal_paste: bool = True,
+    expected_window: int | None = None,
 ) -> PasteResult:
     """Copy text to clipboard, paste cleanly into normal/terminal windows, and optionally restore clipboard.
 
@@ -425,6 +430,11 @@ def paste_text_at_cursor(
     if not text:
         return PasteResult(ok=False, method="none")
 
+    def changed():
+        return expected_window is not None and (not expected_window or foreground_handle() != expected_window)
+
+    if changed():
+        return PasteResult(ok=False, method="focus_changed")
     exe_name, target_elevated = inspect_foreground_window()
     if target_elevated and not is_current_process_elevated():
         # UIPI would silently drop SendInput; keep text on clipboard so user can manually Ctrl+V
@@ -453,6 +463,10 @@ def paste_text_at_cursor(
 
     seq_after_set = user32.GetClipboardSequenceNumber()
     time.sleep(0.025)
+    if changed():
+        if restore and user32.GetClipboardSequenceNumber() == seq_after_set:
+            restore_clipboard(saved)
+        return PasteResult(ok=False, method="focus_changed")
     send_paste_chord(method)
 
     if restore:

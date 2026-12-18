@@ -28,7 +28,7 @@ from pystray import Menu, MenuItem
 
 from breeze_voice.asr_api import resolve_asr_api_key, transcribe_via_gemini, transcribe_via_openai_compatible
 from breeze_voice.audio_recorder import InputDeviceInfo, OnDemandRecorder, list_input_devices, normalize_audio, save_wav_16k
-from breeze_voice.clipboard_paste import paste_text_at_cursor, set_clipboard_text
+from breeze_voice.clipboard_paste import foreground_handle, paste_text_at_cursor, set_clipboard_text
 from breeze_voice.config import APP_DIR, CONFIG_PATH, HOTWORDS_PATH, LOG_PATH, AppConfig, load_config, save_config
 from breeze_voice.hotkey_listener import HOTKEY_PRESETS, GlobalHotkeyListener
 from breeze_voice.hotwords import HotwordsManager
@@ -477,6 +477,7 @@ class VoiceInputApp:
                 self._finish_recording(ignore_short_tap=False)
             return
 
+        self._target = foreground_handle()
         # If VRAM was previously released, immediately begin loading ASR + LLM in parallel while user talks!
         reloading = not self.worker.is_loaded or (self.cfg.llm_polish_enabled and not self.polisher.is_loaded)
         if not self.worker.is_loaded:
@@ -621,32 +622,15 @@ class VoiceInputApp:
             output_text = text + (" " if self.cfg.trailing_space else "")
             paste_res = paste_text_at_cursor(
                 output_text,
+                expected_window=self._target,
                 restore=self.cfg.restore_clipboard,
                 restore_delay_ms=self.cfg.paste_restore_delay_ms,
                 smart_terminal_paste=self.cfg.smart_terminal_paste,
             )
-            if used_llm and text != raw_text:
-                logger.info(
-                    "Transcribed (audio=%.2fs, asr=%.2fs, llm=%.2fs, paste=%s/%s): %s  ==>  %s",
-                    duration,
-                    elapsed,
-                    polish_s,
-                    paste_res.ok,
-                    paste_res.method,
-                    raw_text,
-                    text,
-                )
-            else:
-                logger.info(
-                    "Transcribed (audio=%.2fs, asr=%.2fs, llm=%.2fs, paste=%s/%s): %s",
-                    duration,
-                    elapsed,
-                    polish_s,
-                    paste_res.ok,
-                    paste_res.method,
-                    text,
-                )
-            if paste_res.uac_blocked:
+            logger.info("Transcribed audio=%.2fs asr=%.2fs llm=%.2fs paste=%s", duration, elapsed, polish_s, paste_res.method)
+            if paste_res.method == "focus_changed":
+                self.hud.show("視窗已切換，未貼上。請從系統匣取回文字", auto_hide_ms=3200)
+            elif paste_res.uac_blocked:
                 self.hud.show(
                     "🔒 目標視窗為系統管理員權限，文字已複製請按 Ctrl+V 貼上",
                     bg="#3B2B15",
@@ -660,7 +644,7 @@ class VoiceInputApp:
                 self.worker.unload_vram()
                 self.polisher.unload_vram()
         except Exception as exc:
-            logger.exception("Transcription failed")
+            logger.error("Transcription failed: %s", type(exc).__name__)
             self.hud.show(f"⚠️ 辨識失敗：{exc}", bg="#3B1D1D", accent="#E67E22", auto_hide_ms=3000)
         finally:
             self._busy_transcribing = False
@@ -702,7 +686,7 @@ class VoiceInputApp:
                     pass
 
                 msg = f"音量 RMS={rms:.4f} (增益 {gain:.1f}x)｜ASR {elapsed:.2f}s / LLM {polish_s:.2f}s\n辨識結果：{text or '（無語音）'}"
-                logger.info("Mic test [%s]: %s", dev_label, msg.replace("\n", " | "))
+                logger.info("Mic test completed")
                 self.hud.show(f"🎙️ {text or '（無語音）'} (RMS {rms:.3f})", bg="#162920", accent="#2ECC71", auto_hide_ms=3500)
                 if self._tray:
                     try:
@@ -710,7 +694,7 @@ class VoiceInputApp:
                     except Exception:
                         pass
             except Exception as exc:
-                logger.exception("Mic test failed")
+                logger.error("Mic test failed")
                 self.hud.show(f"⚠️ 測試失敗：{exc}", bg="#3B1D1D", accent="#E67E22", auto_hide_ms=3000)
 
         threading.Thread(target=_run_test, name="breeze-mic-test", daemon=True).start()

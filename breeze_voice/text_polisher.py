@@ -528,7 +528,7 @@ class LocalLLMPolisher:
                 out = out[1:-1].strip()
             # Guard against hallucinated long answers or empty responses
             if not out or len(out) > max(int(len(cleaned) * 1.8) + 16, 36):
-                logger.warning("LLM output rejected by safety guard (in=%d, out=%d): %r", len(cleaned), len(out), out)
+                logger.warning("LLM output rejected by safety guard (in=%d, out=%d)", len(cleaned), len(out))
                 return cleaned, time.perf_counter() - t0, False
 
             # Re-apply acronym/custom rules + Taiwan Traditional guard cleanly
@@ -540,5 +540,5 @@ class LocalLLMPolisher:
             self._last_used = time.monotonic()
             return out, time.perf_counter() - t0, True
         except Exception as exc:
-            logger.warning("LLM polish request failed (%s); falling back to rule-cleaned text.", exc)
+            logger.warning("LLM polish request failed (%s); falling back to rule-cleaned text.", type(exc).__name__)
             return cleaned, time.perf_counter() - t0, False
