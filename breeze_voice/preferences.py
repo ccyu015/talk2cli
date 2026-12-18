@@ -6,7 +6,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 from tkinter.scrolledtext import ScrolledText
 
-from .context_terms import review_terms
+from .context_terms import classified_terms, correction_span
 from .learning import differences, local_candidates, save_words, valid
 
 
@@ -117,14 +117,16 @@ def show(root, app, keys, icon=None):
     def display(items):
         pairs[:] = list(dict.fromkeys(items))
         choices.set("")
-        choices["values"] = [f"{a}   →   {b}" for a, b in pairs]
+        known = confirmed_terms(edit.get("1.0", "end-1c")) if items else []
+        choices["values"] = [("已校對  " if (a,b) in known else "待確認  ") +
+                             f"{a}   →   {b}" for a, b in pairs]
         if pairs:
             choices.current(0)
         select()
         tips.set("請檢查詞界，必要時補成完整詞。" if pairs else "沒有候選詞，可手動填寫或請本機千問分析。")
 
     def confirmed_terms(value):
-        return [(a, b) for a, b in review_terms(raw) if b in value and a not in value]
+        return classified_terms(raw, value)[0]
 
     def compare():
         value = edit.get("1.0", "end-1c")
@@ -142,9 +144,11 @@ def show(root, app, keys, icon=None):
         original.set("辨識原文  " + raw[:150] if raw else "尚無紀錄，完成語音輸入後按「更新紀錄」。")
         edit.delete("1.0", "end")
         edit.insert("1.0", output)
-        known = confirmed_terms(output)
-        display(known)
-        if known:
+        known, pending = classified_terms(raw, output)
+        display(pending + known)
+        if pending:
+            tips.set(f"待確認 {len(pending)} 筆，已校對 {len(known)} 筆。請確認候選詞再儲存。")
+        elif known:
             tips.set(f"已校對 {len(known)} 個專有名詞，可直接加入熱詞。")
         elif raw:
             tips.set("按「比對修正」看文字差異，或請本機千問找漏掉的錯字。")
@@ -215,18 +219,17 @@ def show(root, app, keys, icon=None):
         if baseline != content():
             return alert("請先儲存個人字典的編輯。")
         line = f"{a}={b}" if fixed else b
-        if line in {s.strip() for s in baseline.splitlines()}:
-            return alert("字典已有此項目。")
+        exists = line in {s.strip() for s in baseline.splitlines()}
         if fixed and not ask(f"所有情境都會替換「{a}」為「{b}」，確定嗎？"):
             return
-        if store(line + "\n" + baseline):
-            if a and a in raw:
-                value = edit.get("1.0", "end-1c")
-                if a in value:
-                    edit.delete("1.0", "end")
-                    edit.insert("1.0", value.replace(a, b, 1))
+        if exists or store(line + "\n" + baseline):
+            value = edit.get("1.0", "end-1c")
+            span = correction_span(value, a, b)
+            if span:
+                edit.replace(f"1.0+{span[0]}c", f"1.0+{span[1]}c", b)
             display([item for item in pairs if item != (a, b)])
-            tips.set("已加入字典  ·  " + line)
+            note = "已修正本段" if span else ("本段已含正詞" if b in value else "請手動確認本段位置")
+            tips.set(("字典已有" if exists else "已加入字典") + f"「{line}」 · {note}")
 
     history.bind("<<ComboboxSelected>>", load)
     choices.bind("<<ComboboxSelected>>", select)
@@ -239,15 +242,14 @@ def show(root, app, keys, icon=None):
     def apply_once():
         a, b = src.get().strip(), dst.get().strip()
         value = edit.get("1.0", "end-1c")
-        if not a or not b or a not in value:
-            return alert("請確認原詞仍在修正版中，或直接編輯文字。")
-        start = value.index(a)
-        edit.delete(f"1.0+{start}c", f"1.0+{start+len(a)}c")
-        edit.insert(f"1.0+{start}c", b)
-        tips.set("已修改第一處，未變更字典。完成後按「複製修正版」。")
+        span = correction_span(value, a, b)
+        if not span or not b:
+            return alert("無法確認唯一位置，請直接編輯文字。")
+        edit.replace(f"1.0+{span[0]}c", f"1.0+{span[1]}c", b)
+        tips.set("僅修改本段，未變更字典。完成後按「複製修正版」。")
 
-    button(bar, "只改這次", apply_once)
-    button(bar, "同意加入熱詞", lambda: learn(False))
+    button(bar, "修正並加入熱詞", lambda: learn(False))
+    button(bar, "只改本段", apply_once)
     button(bar, "所有情境固定替換…", lambda: learn(True))
     label(review, "熱詞提供辨識提示。固定替換不判斷上下文，可能誤改其他句子。")
     refresh()

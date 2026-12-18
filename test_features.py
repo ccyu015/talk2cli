@@ -28,6 +28,19 @@ class Features(unittest.TestCase):
             self.assertFalse(context_hint(phrase))
         self.assertFalse(differences("codex", "Codex"))
 
+    def test_mixed_context(self):
+        from breeze_voice.context_terms import classified_terms, correction_span, review_terms
+        for sep in ("，", ""):
+            raw = f"央行貨幣政策緊縮{sep}幫我比較難念跟緊縮的營收，碩士任務使用 reg 處理 3GPP"
+            start, end = correction_span(raw, "緊縮", "景碩")
+            edited = raw[:start] + "景碩" + raw[end:]
+            self.assertIn("政策緊縮", edited)
+            self.assertIn(("緊縮", "景碩"), classified_terms(raw, edited)[0])
+            self.assertIn(("難念", "南電"), classified_terms(raw, edited)[1])
+            self.assertIn(("碩士任務", "碩士論文"), review_terms(raw))
+        self.assertIsNone(correction_span("政策緊縮", "緊縮", "景碩"))
+        self.assertIsNone(correction_span("兩個詞兩個詞", "詞", "字"))
+
     def test_model(self):
         model = SimpleNamespace(is_api_mode=False, is_loaded=True, base_url="http://127.0.0.1")
         answer = '[["南店","南電"],["不存在","無效"],["南店","a=b"]]'
@@ -186,7 +199,7 @@ class Features(unittest.TestCase):
             next(w for w in descend(panel) if isinstance(w, tk.ttk.Button)
                  and w["text"] == "比對修正").invoke()
             next(w for w in descend(panel) if isinstance(w, tk.ttk.Button)
-                 and w["text"] == "同意加入熱詞").invoke()
+                 and w["text"] == "修正並加入熱詞").invoke()
             self.assertEqual(path.read_text("utf8"), "Codex\n")
             app._reviews = [("比較難電跟緊縮的營收", "比較南電跟景碩的營收")]
             show(root, app, [("f9", "F9")])
@@ -199,9 +212,18 @@ class Features(unittest.TestCase):
             edits[1].delete(0,"end")
             edits[1].insert(0,"股價")
             next(w for w in descend(panel) if isinstance(w, tk.ttk.Button)
-                 and w["text"] == "只改這次").invoke()
+                 and w["text"] == "只改本段").invoke()
             self.assertTrue(any("股價" in w.get("1.0", "end") for w in descend(panel) if isinstance(w, tk.Text)))
             self.assertEqual(path.read_text("utf8"), "Codex\n")
+            phrase = "政策緊縮，比較南電跟緊縮的營收"
+            app._reviews = [(phrase, phrase)]
+            next(w for w in descend(panel) if isinstance(w, tk.ttk.Button)
+                 and w["text"] == "更新紀錄").invoke()
+            next(w for w in descend(panel) if isinstance(w, tk.ttk.Button)
+                 and w["text"] == "修正並加入熱詞").invoke()
+            self.assertTrue(any("政策緊縮，比較南電跟景碩的營收" in w.get("1.0", "end")
+                                for w in descend(panel) if isinstance(w, tk.Text)))
+            self.assertEqual(path.read_text("utf8"), "景碩\nCodex\n")
 
 
 if __name__ == "__main__":

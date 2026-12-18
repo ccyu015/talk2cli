@@ -8,7 +8,7 @@ For local audio debugging, add `/.local-audio-debug` to your checkout’s .git/i
 
 Build from a checkout on Windows with Python 3.11 x64, Tcl/Tk and .NET Framework 4.x using `python scripts/build_installer.py dist/BreezeSetup.exe`. The bootstrapper requires Python and internet access, creates a fresh BreezeVoiceInput subdirectory and runs setup.ps1. Launch start_background.vbs after installation.
 
-Left-click the tray microphone to review the latest dictation. One-time edits only change the review box until copied. Use the tray settings center to compare recent text, review local Qwen suggestions and approve terms. Fixed replacements are global. Suggestions require a loaded local model. Cloud ASR can receive prompt terms. Clearing diagnostics leaves legacy application logs untouched. Foreground checks do not detect tab changes within a window.
+Left-click the tray microphone to review the latest dictation. Correct and add a hotword to persist the preferred spelling for future prompts. One-time edits only change the review box until copied. Use the tray settings center to compare recent text, review local Qwen suggestions and approve terms. Fixed replacements are global. Suggestions require a loaded local model. Cloud ASR can receive prompt terms. Clearing diagnostics leaves legacy application logs untouched. Foreground checks do not detect tab changes within a window.
 
 [English](README.md) | [繁體中文](README.zh-TW.md)
 
