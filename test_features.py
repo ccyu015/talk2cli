@@ -93,12 +93,46 @@ class Features(unittest.TestCase):
             self.assertEqual(log.clear(), 2)
             self.assertTrue(other.exists())
 
+    def test_local_audio(self):
+        import numpy as np
+        import wave
+        from datetime import date, timedelta
+        from breeze_voice.diagnostics import Diagnostics
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            directory = base / "diagnostics"
+            sound = np.zeros(1600, dtype=np.float32)
+            log = Diagnostics(directory)
+            self.assertFalse(log.developer)
+            (base / ".local-audio-debug").touch()
+            log = Diagnostics(directory)
+            log.write(True, {}, audio=sound)
+            self.assertFalse(list(directory.glob("*.wav")))
+            log.audio_enabled = True
+            log.write(False, {}, audio=sound)
+            self.assertFalse(list(directory.glob("*.wav")))
+            log.write(True, {}, audio=sound)
+            data = next(directory.glob("*.jsonl")).read_text("utf8").splitlines()
+            clip = directory / json.loads(data[-1])["audio_file"]
+            with wave.open(str(clip)) as wf:
+                self.assertEqual(wf.getnframes(), 1600)
+            old = directory / ("clip-" + str(date.today()-timedelta(days=7)) + "-" + "a"*32 + ".wav")
+            old.touch()
+            fresh = Diagnostics(directory)
+            self.assertFalse(fresh.audio_enabled)
+            fresh.expire()
+            self.assertFalse(old.exists())
+            self.assertEqual(fresh.clear(), 2)
+            self.assertFalse(clip.exists())
+
     def test_settings(self):
         with tempfile.TemporaryDirectory() as folder:
             root = tk.Tk()
             root.withdraw()
             self.addCleanup(root.destroy)
             app = Mock()
+            app.diagnostics.developer = True
+            app.diagnostics.audio_enabled = False
             app.cfg = SimpleNamespace(dictation_log=False, hotkey="f9", recording_mode="toggle", idle_unload_minutes=5,
                                       show_hud=True, restore_clipboard=True, llm_polish_enabled=True,
                                       asr_backend="local", llm_backend="local")
@@ -120,7 +154,12 @@ class Features(unittest.TestCase):
             self.assertFalse(switch.instate(["selected"]))
             switch.invoke()
             self.assertTrue(app.cfg.dictation_log)
+            audio = next(w for w in descend(panel) if isinstance(w, tk.ttk.Checkbutton)
+                         and "同步保存" in w["text"])
+            audio.invoke()
+            self.assertTrue(app.diagnostics.audio_enabled)
             switch.invoke()
+            self.assertFalse(app.diagnostics.audio_enabled)
             self.assertFalse(app.cfg.dictation_log)
             self.assertFalse(path.exists())
             next(w for w in descend(panel) if isinstance(w, tk.ttk.Button)

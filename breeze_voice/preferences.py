@@ -249,6 +249,15 @@ def show(root, app, keys):
     tabs.add(privacy, text="  隱私與除錯  ")
     enabled = tk.BooleanVar(window, app.cfg.dictation_log is True)
 
+    developer = app.diagnostics.developer is True
+    audio = tk.BooleanVar(window, app.diagnostics.audio_enabled is True)
+
+    def change_audio():
+        def update():
+            app.diagnostics.audio_enabled = audio.get() and app.cfg.dictation_log is True
+        apply(update)
+        audio.set(app.diagnostics.audio_enabled is True)
+
     def change_logging():
         before = app.cfg.dictation_log
         try:
@@ -258,12 +267,23 @@ def show(root, app, keys):
             app.cfg.dictation_log = before
             alert("無法儲存設定，請確認設定檔可寫入。")
         enabled.set(app.cfg.dictation_log is True)
+        if developer:
+            if not enabled.get():
+                app.diagnostics.audio_enabled = False
+                audio.set(False)
+            audio_switch.configure(state="normal" if enabled.get() else "disabled")
 
     ttk.Checkbutton(row(privacy), text="保存辨識文字日誌",
                     variable=enabled, command=change_logging).pack(side="left")
     label(privacy, "開啟後從下一次錄音開始，將原文、規則處理、AI 校對與最終文字存為本機明文。")
-    label(privacy, "不保存錄音。保留今天及前六天，啟動和跨日時自動清理。")
-    label(privacy, "關閉只停止新增。清除僅影響此功能的日誌，不影響個人字典或最近紀錄。")
+    if developer:
+        audio_switch = ttk.Checkbutton(row(privacy), text="同步保存除錯錄音（僅本次執行）",
+                                       variable=audio, command=change_audio,
+                                       state="normal" if enabled.get() else "disabled")
+        audio_switch.pack(side="left")
+        label(privacy, "錄音為本機 WAV，可能包含旁人聲音。關閉文字日誌或重啟後停止保存。")
+    label(privacy, "保留今天及前六天，啟動和跨日時自動清理。")
+    label(privacy, "關閉只停止新增。清除僅影響此功能的資料，不影響個人字典或最近紀錄。")
 
     def open_folder():
         try:
@@ -273,7 +293,7 @@ def show(root, app, keys):
             alert("無法開啟日誌資料夾。")
 
     def clear_logs():
-        if ask("永久刪除所有辨識文字日誌？"):
+        if ask("永久刪除所有辨識文字日誌與除錯錄音？"):
             try:
                 count = app.diagnostics.clear()
                 messagebox.showinfo("Breeze", f"已刪除 {count} 個日誌檔。", parent=window)
@@ -282,4 +302,4 @@ def show(root, app, keys):
 
     bar = row(privacy)
     button(bar, "開啟日誌資料夾", open_folder)
-    button(bar, "清除辨識日誌…", lambda: apply(clear_logs))
+    button(bar, "清除除錯資料…", lambda: apply(clear_logs))

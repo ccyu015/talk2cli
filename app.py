@@ -484,6 +484,7 @@ class VoiceInputApp:
 
         self._target = foreground_handle()
         self._log_this_clip = self.cfg.dictation_log is True
+        self._audio_this_clip = self._log_this_clip and self.diagnostics.audio_enabled
         # If VRAM was previously released, immediately begin loading ASR + LLM in parallel while user talks!
         reloading = not self.worker.is_loaded or (self.cfg.llm_polish_enabled and not self.polisher.is_loaded)
         if not self.worker.is_loaded:
@@ -585,6 +586,8 @@ class VoiceInputApp:
             self._refresh_tray()
             return
 
+        original = audio_16k.copy() if self._audio_this_clip else None
+        gain = 1.0
         if self.cfg.auto_gain:
             audio_16k, gain = normalize_audio(audio_16k)
             logger.info("Captured audio: dur=%.2fs, rms=%.5f, peak=%.5f, auto_gain=%.1fx", duration, rms, peak, gain)
@@ -593,14 +596,16 @@ class VoiceInputApp:
 
         threading.Thread(
             target=self._transcribe_and_paste,
-            args=(audio_16k, duration),
+            args=(audio_16k, duration, original, rms, peak, gain),
             name="breeze-transcribe",
             daemon=True,
         ).start()
 
-    def _transcribe_and_paste(self, audio_16k, duration: float) -> None:
+    def _transcribe_and_paste(self, audio_16k, duration: float, original, rms, peak, gain) -> None:
         self._busy_transcribing = True
         self._refresh_tray()
+        trace = dict(rms=float(rms), peak=float(peak), gain=float(gain)) if self._log_this_clip else None
+        stage = "audio"
         wav_path = self._temp_dir / f"clip_{int(time.time() * 1000)}.wav"
 
         try:
@@ -613,8 +618,11 @@ class VoiceInputApp:
                 self.hud.show("⚡ Breeze-ASR-25 辨識中...", bg="#1E1E2E", accent="#F1C40F")
 
             prompt_with_hotwords = self.hotwords.build_initial_prompt(self.cfg.initial_prompt)
+            stage = "asr"
             raw_text, elapsed = self.worker.transcribe(wav_path, initial_prompt=prompt_with_hotwords)
             if not raw_text:
+                self.diagnostics.write(self.cfg.dictation_log, trace, audio=original,
+                                       rate=self.cfg.target_sample_rate, status="empty_asr", audio_seconds=duration)
                 logger.info("Empty transcription result (audio=%.2fs, infer=%.2fs)", duration, elapsed)
                 self.hud.show("🔇 未辨識到文字", bg="#262638", accent="#95A5A6", auto_hide_ms=1100)
                 return
@@ -622,12 +630,17 @@ class VoiceInputApp:
             if self.cfg.llm_polish_enabled:
                 self.hud.show("✨ AI 校對去贅詞中...", bg="#1E1E2E", accent="#9B59B6")
             repls = self.hotwords.merged_replacements(self.cfg.custom_replacements)
-            trace = {} if self._log_this_clip and self.cfg.dictation_log else None
+            stage = "polish"
+            if trace is not None:
+                trace["raw_text"] = raw_text
             text, polish_s, used_llm = self.polisher.polish(raw_text, extra_replacements=repls, trace=trace)
 
             self._reviews = [(raw_text, text), *self._reviews[:9]]
             self._record_history(text)
             output_text = text + (" " if self.cfg.trailing_space else "")
+            stage = "paste"
+            if trace is not None:
+                trace["final_text"] = output_text
             paste_res = paste_text_at_cursor(
                 output_text,
                 expected_window=self._target,
@@ -636,10 +649,12 @@ class VoiceInputApp:
                 smart_terminal_paste=self.cfg.smart_terminal_paste,
             )
             self.diagnostics.write(
-                self.cfg.dictation_log, trace, final_text=output_text, paste_method=paste_res.method,
+                self.cfg.dictation_log, trace, audio=original, rate=self.cfg.target_sample_rate,
+                paste_method=paste_res.method,
                 paste_ok=paste_res.ok, asr_backend=self.cfg.asr_backend, llm_backend=self.cfg.llm_backend,
                 audio_seconds=duration, asr_seconds=elapsed, llm_seconds=polish_s,
             )
+            trace = None
             logger.info("Transcribed audio=%.2fs asr=%.2fs llm=%.2fs paste=%s", duration, elapsed, polish_s, paste_res.method)
             if paste_res.method == "focus_changed":
                 self.hud.show("視窗已切換，未貼上。請從系統匣取回文字", auto_hide_ms=3200)
@@ -657,6 +672,9 @@ class VoiceInputApp:
                 self.worker.unload_vram()
                 self.polisher.unload_vram()
         except Exception as exc:
+            self.diagnostics.write(self.cfg.dictation_log, trace, audio=original,
+                                   rate=self.cfg.target_sample_rate, status="failed", stage=stage,
+                                   error=type(exc).__name__, audio_seconds=duration)
             logger.error("Transcription failed: %s", type(exc).__name__)
             self.hud.show(f"⚠️ 辨識失敗：{exc}", bg="#3B1D1D", accent="#E67E22", auto_hide_ms=3000)
         finally:
