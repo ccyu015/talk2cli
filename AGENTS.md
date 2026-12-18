@@ -1,0 +1,4 @@
+# Breeze Voice Input
+Windows 台灣繁中聽寫。app.py 負責系統匣與錄音流程，breeze_voice/ 放辨識、貼上、設定和校對。preferences.py 使用 HUD 的 Tk 事件迴圈，learning.py 處理建議及確認後寫入。不可自動把建議寫入字典或把辨識內容寫入日誌。
+使用 Python 3.11 x64，setup.ps1 安裝，start_console.bat 啟動。執行 .venv\Scripts\python.exe -B -m unittest test_features。建置使用 .venv\Scripts\python.exe scripts/build_installer.py dist/BreezeSetup.exe。
+預覽版已測試暫存字典、Tk 按鈕、模擬焦點與 API 回覆、真實本機千問文字範例及安裝包解壓。仍需乾淨 Windows 安裝、真實麥克風到貼上及切換視窗實測。未做完整 LLM 誤改防護。保持個人設定、日誌、模型和建置產物在 Git 外，預設只提交本機。

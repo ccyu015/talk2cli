@@ -89,7 +89,7 @@ def load_config(path: Path = CONFIG_PATH) -> AppConfig:
     cfg = AppConfig()
     if path.exists():
         try:
-            raw = json.loads(path.read_text(encoding="utf-8"))
+            raw = json.loads(path.read_text(encoding="utf-8-sig"))
             if isinstance(raw, dict):
                 for key, val in raw.items():
                     if hasattr(cfg, key):

@@ -146,7 +146,7 @@ def show(root, app, keys):
 
         def worker():
             try:
-                results.put(local_candidates(app.polisher, source))
+                results.put(local_candidates(app.polisher, source, app.hotwords.build_initial_prompt("")))
             except Exception:
                 results.put(None)
 

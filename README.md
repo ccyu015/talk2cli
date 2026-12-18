@@ -1,5 +1,11 @@
 # Breeze Voice Input — Windows Local Traditional Chinese Voice Input
 
+## Windows preview
+
+Build from a checkout on Windows with Python 3.11 x64, Tcl/Tk and .NET Framework 4.x using `python scripts/build_installer.py dist/BreezeSetup.exe`. The bootstrapper requires Python and internet access, creates a fresh BreezeVoiceInput subdirectory and runs setup.ps1. Launch start_background.vbs after installation.
+
+Use the tray settings center to compare recent text, review local Qwen suggestions and approve terms. Fixed replacements are global. Suggestions require a loaded local model. Cloud ASR can receive prompt terms. Previous log files remain untouched. Foreground checks do not detect tab changes within a window.
+
 [English](README.md) | [繁體中文](README.zh-TW.md)
 
 An offline Windows voice dictation tool built for **Taiwanese Mandarin & Chinese-English code-switching** on **NVIDIA GPUs (including 8 GB VRAM cards)**, powered by **Breeze-ASR-25** and **Qwen3.5-4B** (with optional cloud API backends).

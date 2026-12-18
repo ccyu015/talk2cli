@@ -21,3 +21,4 @@ LOCAL_NOTES.md
 *.wav
 *.mp3
 *.tmp
+dist/

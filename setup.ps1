@@ -74,6 +74,9 @@ if (-not (Test-Path -LiteralPath $VenvPython)) {
     Write-Host "[2/5] Reusing existing virtual environment (.venv)" -ForegroundColor Green
 }
 
+& $VenvPython -c "import tkinter, sys; sys.exit(0 if sys.version_info[:2] == (3, 11) and sys.maxsize > 2**32 else 1)"
+if ($LASTEXITCODE -ne 0) { throw "Install 64-bit Python 3.11 with Tcl/Tk." }
+
 # 3. Install dependencies
 Write-Host "[3/5] Installing Python dependencies..." -ForegroundColor Green
 & $VenvPython -m pip install --upgrade pip -r (Join-Path $ProjectRoot "requirements.txt")
