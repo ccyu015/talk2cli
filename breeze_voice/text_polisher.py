@@ -175,6 +175,11 @@ def clean_asr_rules(
     if not text:
         return ""
     s = text.strip()
+    # Dictated digit runs only. Leave quantities, idioms and mixed sentences alone.
+    if re.fullmatch(r"[〇零一二三四五六七八九0-9 ]+", s):
+        digits = s.replace(" ", "")
+        if len(digits) >= 4 and re.search(r"[〇零一二三四五六七八九]", digits):
+            s = digits.translate(str.maketrans("〇零一二三四五六七八九", "00123456789"))
     # 1. Collapse spaced single digits (and preserve repeating groups like 123 123 123)
     s = _SPACED_DIGITS_PATTERN.sub(_format_spaced_digits, s)
     # 2. Fix common technical acronyms

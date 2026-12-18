@@ -1,5 +1,7 @@
 """Settings and correction review on the existing Tk event loop."""
 import os
+import logging
+import time
 import queue
 import threading
 import tkinter as tk
@@ -7,7 +9,7 @@ from tkinter import messagebox, ttk
 from tkinter.scrolledtext import ScrolledText
 
 from .context_terms import classified_terms, correction_span
-from .learning import deduplicate_words, differences, local_candidates, save_words, valid, word_key
+from .learning import duplicate_preview, differences, local_candidates, save_words, valid, word_key
 
 
 def show(root, app, keys, icon=None):
@@ -82,10 +84,17 @@ def show(root, app, keys, icon=None):
         return True
 
     def remove_duplicates():
-        cleaned, removed = deduplicate_words(content())
+        cleaned, duplicates = duplicate_preview(content())
+        removed = len(duplicates)
         if not removed:
             status.set("沒有重複項目")
             return
+        if removed > 1:
+            lines = [f"第 {i} 行「{word[:28]}」與第 {first} 行相同" for i, first, word in duplicates[:10]]
+            if removed > 10:
+                lines.append(f"另有 {removed - 10} 行")
+            if not ask(f"移除 {removed} 行重複項目？空白行和註解不計。\n\n" + "\n".join(lines)):
+                return
         editor.edit_separator()
         editor.replace("1.0", "end-1c", cleaned)
         editor.edit_separator()
@@ -195,10 +204,18 @@ def show(root, app, keys, icon=None):
         analyze_button.state(["disabled"])
 
         def worker():
+            started = time.monotonic()
+            outcome = "failed"
             try:
-                results.put(local_candidates(app.polisher, source, app.hotwords.build_initial_prompt("")))
+                suggestions = local_candidates(app.polisher, source, app.hotwords.build_initial_prompt(""))
+                outcome = str(len(suggestions))
+                results.put(suggestions)
             except Exception:
                 results.put(None)
+            finally:
+                logging.getLogger(__name__).info(
+                    "Local suggestion analysis device=%s elapsed=%.2fs candidates=%s",
+                    app.polisher.device_info, time.monotonic() - started, outcome)
 
         def poll():
             if results.empty():
@@ -210,10 +227,12 @@ def show(root, app, keys, icon=None):
                 if items is None:
                     tips.set("分析未完成，請確認本機千問已載入，或改用比對修正。")
                 else:
-                    known = confirmed_terms(edit.get("1.0", "end-1c"))
+                    known, pending = classified_terms(raw, edit.get("1.0", "end-1c"))
                     items = [pair for pair in items if pair not in known]
-                    display(items + known)
-                    if not items and known:
+                    display(items + pending + known)
+                    if not items and pending:
+                        tips.set("千問沒有新建議，保留依上下文找到的待確認詞。")
+                    elif not items and known:
                         tips.set("沒有額外建議，以下列出已校對的專有名詞。")
                     elif not items:
                         tips.set("千問沒有新建議。按「比對修正」可查看文字差異。")

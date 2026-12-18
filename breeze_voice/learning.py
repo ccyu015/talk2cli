@@ -40,9 +40,8 @@ def local_candidates(model, raw, vocabulary=""):
     from .context_terms import review_terms
     options = review_terms(raw)
     if options:
-        prompt = ("根據句子語境，從以下疑似同音錯字配對挑出正確的，保留完整詞。"
-                  "只回傳 JSON 二維陣列，沒有則回傳 []。不得新增配對。/no_think " +
-                  json.dumps(options, ensure_ascii=False))
+        prompt += ("參考下列配對，依上下文決定是否採用，亦可提出其他明顯錯字："
+                   + json.dumps(options, ensure_ascii=False))
     body = dict(messages=[dict(role="system", content=prompt), dict(role="user", content=raw)],
                 temperature=0, max_tokens=120, stream=False)
     request = urllib.request.Request(model.base_url + "/v1/chat/completions",
@@ -56,7 +55,7 @@ def local_candidates(model, raw, vocabulary=""):
             and all(isinstance(t, str) and valid(t) for t in p)
             and p[0] in raw and p[0].casefold() != p[1].casefold()][:8]
     return list(dict.fromkeys((a, b) for a, b in candidates
-                              if a.casefold() != b.casefold() and (not options or (a, b) in options)))
+                              if a.casefold() != b.casefold() and (not any(left == a for left, _ in options) or (a, b) in options)))
 
 
 def word_key(line):
@@ -67,19 +66,23 @@ def word_key(line):
     return parts if len(parts) <= 2 and all(parts) else None
 
 
-def deduplicate_words(content):
+def duplicate_preview(content):
     """Keep first spelling and position, including independent aliases and comments."""
-    seen, kept = set(), []
-    removed = 0
-    for line in content.splitlines(keepends=True):
+    seen, kept, duplicates = {}, [], []
+    for number, line in enumerate(content.splitlines(keepends=True), 1):
         key = word_key(line)
         if key is not None:
             if key in seen:
-                removed += 1
+                duplicates.append((number, seen[key], line.strip()))
                 continue
-            seen.add(key)
+            seen[key] = number
         kept.append(line)
-    return "".join(kept), removed
+    return "".join(kept), duplicates
+
+
+def deduplicate_words(content):
+    cleaned, duplicates = duplicate_preview(content)
+    return cleaned, len(duplicates)
 
 
 def save_words(path: Path, original: str, content: str):

@@ -41,6 +41,10 @@ def polish_messages(text, examples):
     if suggestions:
         hint += "依語境核對以下近音候選，僅修正對應詞所在的語句：" + "；".join(
             f"{a}可能是{b}" for a, b in suggestions)
+        if ("去蟲", "去重") in suggestions:
+            hint += "。正在討論刪除重複資料的功能，該操作術語寫作「去重」，包含多次提及。"
+        if ("蟲父", "重複") in suggestions:
+            hint += "。此處口述在解釋字形，指的是「重複的重」，不是「昆蟲的蟲」。"
         if ("緊縮", "景碩") in suggestions:
             hint += "。比較公司營收時公司名為景碩，央行貨幣政策緊縮必須保留。"
     if not hint:
@@ -54,6 +58,12 @@ def polish_messages(text, examples):
 def review_terms(text):
     """Only offer context matches for review; never replace text here."""
     matches = []
+    if "去蟲" in text and re.search(r"重複|字典|詞庫|空白行|重覆|去蟲了.{1,4}行", text):
+        matches.append(("去蟲", "去重"))
+    if "蟲父" in text and re.search(r"字典|辨識|昆蟲|錯字|蟲父的蟲", text):
+        matches.append(("蟲父", "重複"))
+    if re.search(r"(?:讓|開啟|使用|請|開襟|叫)千萬(?:模型|分析|校對|幫我|辨識)", text):
+        matches.append(("千萬", "千問"))
     for part in re.split(r"[，。！？；,\n]", text):
         if re.search(r"營收|股價|財報|載板|本益比", part):
             for word in ("南店", "難電", "男電", "南墊"):
@@ -95,7 +105,7 @@ def correction_span(value, source, target):
 def classified_terms(raw, value):
     confirmed, pending = [], []
     for a, b in review_terms(raw):
-        if correction_span(value, a, b):
+        if correction_span(value, a, b) or (a in value and b not in value and value.count(a) > 1):
             pending.append((a, b))
         elif b in value and (a not in value or (a, b) == ("緊縮", "景碩")):
             confirmed.append((a, b))

@@ -52,6 +52,30 @@ class Features(unittest.TestCase):
                 local_candidates(model, "今天南店")
             call.assert_called_once()
 
+    def test_duplicate_preview(self):
+        from breeze_voice.learning import duplicate_preview
+        text = "南電\n南電\n\n# 分類\n# 分類\n" + "景碩\n" * 6
+        cleaned, removed = duplicate_preview(text)
+        self.assertEqual(len(removed), 6)
+        self.assertEqual(removed[0], (2, 1, "南電"))
+        self.assertEqual(removed[-1], (11, 6, "景碩"))
+        self.assertEqual(cleaned, "南電\n\n# 分類\n# 分類\n景碩\n")
+
+    def test_short_digits(self):
+        from breeze_voice.text_polisher import clean_asr_rules
+        for text in ("一二三四五六", "1 2 3 4 5 6", "123456"):
+            self.assertEqual(clean_asr_rules(text), "123456")
+        for text in ("一個單字都不一樣", "一二三四個人", "一百二十三"):
+            self.assertEqual(clean_asr_rules(text), text)
+
+    def test_dictation_context(self):
+        from breeze_voice.context_terms import review_terms
+        for a, b, phrase in [("去蟲", "去重", "去蟲了五行，空白行呢"),
+                             ("蟲父", "重複", "蟲父的蟲而不是昆蟲"),
+                             ("千萬", "千問", "我讓千萬分析錯誤")]:
+            self.assertIn((a,b), review_terms(phrase))
+        self.assertFalse(review_terms("千萬不要忘了幫小狗去蟲"))
+
     def test_deduplication(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "words"
