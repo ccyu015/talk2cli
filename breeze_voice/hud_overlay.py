@@ -79,6 +79,9 @@ class FloatingHUD:
             )
         )
 
+    def open_settings(self, callback):
+        self._queue.put(("settings", {"callback": callback}))
+
     def hide(self) -> None:
         self._live_level = 0.0
         self._queue.put(("hide", {}))
@@ -239,6 +242,11 @@ class FloatingHUD:
                 try:
                     while True:
                         cmd, payload = self._queue.get_nowait()
+                        if cmd == "settings":
+                            try:
+                                payload["callback"](root)
+                            except Exception:
+                                logger.error("Could not open settings")
                         if cmd == "quit":
                             root.destroy()
                             return

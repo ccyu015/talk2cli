@@ -446,6 +446,7 @@ class VoiceInputApp:
         self._recording_started_at = 0.0
         self._last_text: str = ""
         self._history: list[str] = []
+        self._reviews = []
         self._last_visual_state: str = ""
         self._stop_event = threading.Event()
         self._tray: pystray.Icon | None = None
@@ -618,6 +619,7 @@ class VoiceInputApp:
             repls = self.hotwords.merged_replacements(self.cfg.custom_replacements)
             text, polish_s, used_llm = self.polisher.polish(raw_text, extra_replacements=repls)
 
+            self._reviews = [(raw_text, text), *self._reviews[:9]]
             self._record_history(text)
             output_text = text + (" " if self.cfg.trailing_space else "")
             paste_res = paste_text_at_cursor(
@@ -776,6 +778,10 @@ class VoiceInputApp:
         def _handler(icon=None, item=None) -> None:
             self._copy_text(text)
         return _handler
+
+    def _preferences(self, icon=None, item=None):
+        from breeze_voice.preferences import show
+        self.hud.open_settings(lambda root: show(root, self, HOTKEY_PRESETS))
 
     def _open_hotwords(self, icon=None, item=None) -> None:
         if not HOTWORDS_PATH.exists():
@@ -1178,6 +1184,7 @@ class VoiceInputApp:
 
         return Menu(
             MenuItem(self._status_text(), None, enabled=False),
+            MenuItem("設定中心與個人字典", self._preferences),
             MenuItem(vram_label, self._toggle_vram),
             MenuItem(history_label, Menu(*history_items)),
             Menu.SEPARATOR,

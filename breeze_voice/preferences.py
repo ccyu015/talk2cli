@@ -1,0 +1,237 @@
+"""Settings and correction review on the existing Tk event loop."""
+import queue
+import threading
+import tkinter as tk
+from tkinter import messagebox, ttk
+from tkinter.scrolledtext import ScrolledText
+
+from .learning import differences, local_candidates, save_words, valid
+
+
+def show(root, app, keys):
+    if "preferences" in root.children:
+        window = root.children["preferences"]
+        window.deiconify()
+        window.lift()
+        window.focus_force()
+        return
+    window = tk.Toplevel(root, name="preferences")
+    window.title("Breeze Voice Input  ·  設定中心")
+    window.minsize(640, 480)
+    window.geometry("750x560")
+    tabs = ttk.Notebook(window)
+    tabs.pack(fill="both", expand=True, padx=16, pady=16)
+    review, words, prefs = [ttk.Frame(tabs, padding=14) for _ in range(3)]
+    for frame, title in zip((review, words, prefs), ("辨識與學習", "個人字典", "一般設定")):
+        tabs.add(frame, text="  " + title + "  ")
+
+    def alert(msg):
+        messagebox.showwarning("Breeze", msg, parent=window)
+
+    def ask(msg):
+        return messagebox.askyesno("Breeze", msg, parent=window)
+
+    def row(parent):
+        bar = ttk.Frame(parent)
+        bar.pack(fill="x", pady=5)
+        return bar
+
+    def button(bar, label, command):
+        ttk.Button(bar, text=label, command=command).pack(side="left", padx=(0, 8))
+
+    def label(parent, text):
+        ttk.Label(parent, text=text).pack(anchor="w", pady=4)
+
+    path = app.hotwords.path
+    label(words, "一行一個詞，優先詞放前面（前 35 個提示辨識）。固定替換寫成「錯字=正字」。")
+    editor = ScrolledText(words, height=10, font=("Microsoft JhengHei UI", 11), undo=True)
+    editor.pack(fill="both", expand=True)
+    baseline = ""
+    status = tk.StringVar(window)
+
+    def content():
+        return editor.get("1.0", "end-1c")
+
+    def reload_words():
+        nonlocal baseline
+        if content() != baseline and not ask("放棄未儲存的字典變更？"):
+            return
+        baseline = path.read_text("utf-8-sig") if path.exists() else ""
+        editor.delete("1.0", "end")
+        editor.insert("1.0", baseline)
+        status.set("")
+
+    def store(value):
+        nonlocal baseline
+        try:
+            save_words(path, baseline, value)
+        except (ValueError, OSError) as exc:
+            alert(str(exc))
+            return False
+        baseline = value
+        editor.delete("1.0", "end")
+        editor.insert("1.0", value)
+        status.set("已儲存，下次錄音生效")
+        return True
+
+    reload_words()
+    bar = row(words)
+    button(bar, "儲存字典", lambda: store(content()))
+    button(bar, "重新載入", reload_words)
+    ttk.Label(bar, textvariable=status).pack(side="left")
+    window.protocol("WM_DELETE_WINDOW", lambda: window.destroy() if
+                    content() == baseline or ask("放棄未儲存的字典變更？") else None)
+
+    history = ttk.Combobox(row(review), state="readonly")
+    history.pack(fill="x")
+    original = tk.StringVar(window)
+    ttk.Label(review, textvariable=original, wraplength=600).pack(anchor="w", pady=5)
+    edit = ScrolledText(review, height=4, font=("Microsoft JhengHei UI", 11), undo=True)
+    edit.pack(fill="both", expand=True)
+    actions = row(review)
+    tips = tk.StringVar(window)
+    ttk.Label(review, textvariable=tips).pack(anchor="w")
+    choices = ttk.Combobox(review, state="readonly")
+    choices.pack(fill="x", pady=5)
+    fields = row(review)
+    src, dst = ttk.Entry(fields, width=24), ttk.Entry(fields, width=24)
+    for widget in (ttk.Label(fields, text="原詞"), src, ttk.Label(fields, text="改成"), dst):
+        widget.pack(side="left", padx=4)
+    pairs, entries = [], []
+    raw = ""
+
+    def select(event=None):
+        index = choices.current()
+        for i, field in enumerate((src, dst)):
+            field.delete(0, "end")
+            if index >= 0:
+                field.insert(0, pairs[index][i])
+
+    def display(items):
+        pairs[:] = list(dict.fromkeys(items))
+        choices.set("")
+        choices["values"] = [f"{a}   →   {b}" for a, b in pairs]
+        if pairs:
+            choices.current(0)
+        select()
+        tips.set("請檢查詞界，必要時補成完整詞。" if pairs else "沒有候選詞，可手動填寫或請本機千問分析。")
+
+    def compare():
+        display(differences(raw, edit.get("1.0", "end-1c")))
+
+    def load(event=None):
+        nonlocal raw
+        ix = history.current()
+        raw, output = entries[ix] if ix >= 0 else ("", "")
+        original.set("辨識原文  " + raw[:150] if raw else "尚無紀錄，完成語音輸入後按「更新紀錄」。")
+        edit.delete("1.0", "end")
+        edit.insert("1.0", output)
+        compare()
+
+    def refresh():
+        entries[:] = app._reviews
+        history.set("")
+        history["values"] = [f"{i+1}. {out[:60]}" for i, (_, out) in enumerate(entries)]
+        if entries:
+            history.current(0)
+        load()
+
+    def analyze():
+        if not raw:
+            return
+        source = raw
+        results = queue.Queue()
+        tips.set("本機分析中…")
+        analyze_button.state(["disabled"])
+
+        def worker():
+            try:
+                results.put(local_candidates(app.polisher, source))
+            except Exception:
+                results.put(None)
+
+        def poll():
+            if results.empty():
+                window.after(120, poll)
+                return
+            analyze_button.state(["!disabled"])
+            items = results.get()
+            if source == raw:
+                if items is None:
+                    tips.set("分析未完成，請確認本機千問已載入，或改用比對修正。")
+                else:
+                    display(items + differences(raw, edit.get("1.0", "end-1c")))
+
+        threading.Thread(target=worker, daemon=True).start()
+        poll()
+
+    def learn(fixed):
+        a, b = src.get().strip(), dst.get().strip()
+        if not valid(b) or (fixed and (not valid(a) or len(a) < 2 or a == b)):
+            return alert("請確認正詞。固定替換的原詞至少兩字，且須與正詞不同。")
+        if baseline != content():
+            return alert("請先儲存個人字典的編輯。")
+        line = f"{a}={b}" if fixed else b
+        if line in {s.strip() for s in baseline.splitlines()}:
+            return alert("字典已有此項目。")
+        if fixed and not ask(f"所有情境都會替換「{a}」為「{b}」，確定嗎？"):
+            return
+        if store(line + "\n" + baseline):
+            tips.set("已加入字典  ·  " + line)
+            if a and a in raw:
+                value = edit.get("1.0", "end-1c")
+                if a in value:
+                    edit.delete("1.0", "end")
+                    edit.insert("1.0", value.replace(a, b, 1))
+
+    history.bind("<<ComboboxSelected>>", load)
+    choices.bind("<<ComboboxSelected>>", select)
+    button(actions, "更新紀錄", refresh)
+    button(actions, "比對修正", compare)
+    analyze_button = ttk.Button(actions, text="請本機千問分析", command=analyze)
+    analyze_button.pack(side="left", padx=(0, 8))
+    button(actions, "複製修正版", lambda: app._copy_text(edit.get("1.0", "end-1c")))
+    bar = row(review)
+    button(bar, "同意加入熱詞", lambda: learn(False))
+    button(bar, "設為固定替換…", lambda: learn(True))
+    label(review, "只保留最近 10 筆於記憶體。未確認的建議不會寫入字典。")
+    refresh()
+
+    label(prefs, "選擇後立即套用。錄音及辨識期間請稍候。")
+    def apply(action):
+        if app.recorder.is_recording or app._busy_transcribing:
+            alert("錄音或辨識中，請稍後再試。")
+            return False
+        action()
+        return True
+
+    def setting(title, attr, options, handler):
+        bar = row(prefs)
+        ttk.Label(bar, text=title, width=18).pack(side="left")
+        box = ttk.Combobox(bar, state="readonly", width=32, values=list(options.values()))
+        box.pack(side="left")
+        def sync():
+            val = getattr(app.cfg, attr)
+            box.set(options.get(val, str(val)))
+        def change(event):
+            apply(handler(list(options)[box.current()]))
+            sync()
+        sync()
+        box.bind("<<ComboboxSelected>>", change)
+
+    modes = {"hold": "按住說話", "toggle": "點擊切換", "auto_stop": "停頓結束"}
+    setting("錄音模式", "recording_mode", modes, lambda v: app._select_recording_mode(v, modes[v]))
+    setting("快捷鍵", "hotkey", dict(keys), app._select_hotkey)
+    setting("閒置釋放", "idle_unload_minutes", {-1:"每次結束", 0:"不自動釋放", 5:"5 分鐘", 15:"15 分鐘"}, app._set_idle_unload)
+    def toggle(title, attr):
+        state = tk.BooleanVar(window, getattr(app.cfg, attr))
+        def change():
+            if state.get() != getattr(app.cfg, attr):
+                apply(app._toggle_bool_setting(attr))
+            state.set(getattr(app.cfg, attr))
+        ttk.Checkbutton(row(prefs), text=title, variable=state, command=change).pack(side="left")
+    toggle("顯示錄音浮窗", "show_hud")
+    toggle("AI 校對（使用目前設定的後端）", "llm_polish_enabled")
+    toggle("貼上後還原剪貼簿", "restore_clipboard")
+    label(prefs, f"語音辨識  {app.cfg.asr_backend}     校對  {app.cfg.llm_backend}     後端與麥克風可從系統匣切換")
+    button(row(prefs), "測試麥克風", lambda: apply(app._test_microphone))
