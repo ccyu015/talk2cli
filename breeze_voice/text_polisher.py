@@ -334,7 +334,7 @@ class LocalLLMPolisher:
             text=True,
             encoding="utf-8",
             errors="replace",
-            creationflags=CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+            creationflags=(CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS) if sys.platform == "win32" else 0,
         )
 
         err_tail: list[str] = []
@@ -479,7 +479,8 @@ class LocalLLMPolisher:
         t0 = time.perf_counter()
         if trace is not None:
             trace["llm_status"] = "fallback"
-        messages = [*_FEW_SHOT_MESSAGES, {"role": "user", "content": cleaned}]
+        from .context_terms import polish_messages
+        messages = polish_messages(cleaned, _FEW_SHOT_MESSAGES)
         max_tokens = max(48, min(384, int(len(cleaned) * 2.2) + 24))
 
         if self.is_api_mode:

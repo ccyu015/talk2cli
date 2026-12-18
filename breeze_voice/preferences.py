@@ -6,17 +6,23 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 from tkinter.scrolledtext import ScrolledText
 
+from .context_terms import review_terms
 from .learning import differences, local_candidates, save_words, valid
 
 
-def show(root, app, keys):
+def show(root, app, keys, icon=None):
     if "preferences" in root.children:
         window = root.children["preferences"]
         window.deiconify()
         window.lift()
         window.focus_force()
+        window.review_latest()
         return
     window = tk.Toplevel(root, name="preferences")
+    if icon is not None:
+        from PIL import ImageTk
+        window.mic_icon = ImageTk.PhotoImage(icon, master=window)
+        window.iconphoto(False, window.mic_icon)
     window.title("Breeze Voice Input  ·  設定中心")
     window.minsize(640, 480)
     window.geometry("750x560")
@@ -117,8 +123,17 @@ def show(root, app, keys):
         select()
         tips.set("請檢查詞界，必要時補成完整詞。" if pairs else "沒有候選詞，可手動填寫或請本機千問分析。")
 
+    def confirmed_terms(value):
+        return [(a, b) for a, b in review_terms(raw) if b in value and a not in value]
+
     def compare():
-        display(differences(raw, edit.get("1.0", "end-1c")))
+        value = edit.get("1.0", "end-1c")
+        known = confirmed_terms(value)
+        remaining = [(a, b) for a, b in differences(raw, value)
+                     if not any(a in src and b in dst for src, dst in known)]
+        display(known + remaining)
+        if pairs:
+            tips.set("以下是校對前後的文字差異，可選取完整詞加入字典。")
 
     def load(event=None):
         nonlocal raw
@@ -127,7 +142,12 @@ def show(root, app, keys):
         original.set("辨識原文  " + raw[:150] if raw else "尚無紀錄，完成語音輸入後按「更新紀錄」。")
         edit.delete("1.0", "end")
         edit.insert("1.0", output)
-        compare()
+        known = confirmed_terms(output)
+        display(known)
+        if known:
+            tips.set(f"已校對 {len(known)} 個專有名詞，可直接加入熱詞。")
+        elif raw:
+            tips.set("按「比對修正」看文字差異，或請本機千問找漏掉的錯字。")
 
     def refresh():
         entries[:] = app._reviews
@@ -136,6 +156,16 @@ def show(root, app, keys):
         if entries:
             history.current(0)
         load()
+
+    def review_latest():
+        tabs.select(review)
+        if entries != app._reviews:
+            if entries and edit.get("1.0", "end-1c") != entries[history.current()][1]:
+                tips.set("有新紀錄。請先複製修正版，再按更新紀錄。")
+            else:
+                refresh()
+
+    window.review_latest = review_latest
 
     def analyze():
         if not raw:
@@ -165,9 +195,13 @@ def show(root, app, keys):
                 if items is None:
                     tips.set("分析未完成，請確認本機千問已載入，或改用比對修正。")
                 else:
-                    display(items + differences(raw, edit.get("1.0", "end-1c")))
-                    if not items:
-                        tips.set("千問沒有新建議。" + ("下方是文字比對結果。" if pairs else "可手動填寫。"))
+                    known = confirmed_terms(edit.get("1.0", "end-1c"))
+                    items = [pair for pair in items if pair not in known]
+                    display(items + known)
+                    if not items and known:
+                        tips.set("沒有額外建議，以下列出已校對的專有名詞。")
+                    elif not items:
+                        tips.set("千問沒有新建議。按「比對修正」可查看文字差異。")
                     else:
                         tips.set(f"千問提出 {len(items)} 筆建議，請在下方選擇並確認。")
 
@@ -186,12 +220,13 @@ def show(root, app, keys):
         if fixed and not ask(f"所有情境都會替換「{a}」為「{b}」，確定嗎？"):
             return
         if store(line + "\n" + baseline):
-            tips.set("已加入字典  ·  " + line)
             if a and a in raw:
                 value = edit.get("1.0", "end-1c")
                 if a in value:
                     edit.delete("1.0", "end")
                     edit.insert("1.0", value.replace(a, b, 1))
+            display([item for item in pairs if item != (a, b)])
+            tips.set("已加入字典  ·  " + line)
 
     history.bind("<<ComboboxSelected>>", load)
     choices.bind("<<ComboboxSelected>>", select)
@@ -201,9 +236,20 @@ def show(root, app, keys):
     analyze_button.pack(side="left", padx=(0, 8))
     button(actions, "複製修正版", lambda: app._copy_text(edit.get("1.0", "end-1c")))
     bar = row(review)
+    def apply_once():
+        a, b = src.get().strip(), dst.get().strip()
+        value = edit.get("1.0", "end-1c")
+        if not a or not b or a not in value:
+            return alert("請確認原詞仍在修正版中，或直接編輯文字。")
+        start = value.index(a)
+        edit.delete(f"1.0+{start}c", f"1.0+{start+len(a)}c")
+        edit.insert(f"1.0+{start}c", b)
+        tips.set("已修改第一處，未變更字典。完成後按「複製修正版」。")
+
+    button(bar, "只改這次", apply_once)
     button(bar, "同意加入熱詞", lambda: learn(False))
-    button(bar, "設為固定替換…", lambda: learn(True))
-    label(review, "只保留最近 10 筆於記憶體。未確認的建議不會寫入字典。")
+    button(bar, "所有情境固定替換…", lambda: learn(True))
+    label(review, "熱詞提供辨識提示。固定替換不判斷上下文，可能誤改其他句子。")
     refresh()
 
     label(prefs, "選擇後立即套用。錄音及辨識期間請稍候。")

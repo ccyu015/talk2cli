@@ -257,7 +257,7 @@ class FloatingHUD:
                 except queue.Empty:
                     pass
                 _animate_waveform()
-                root.after(35, _poll)
+                root.after(35 if wave_visible[0] else 75, _poll)
 
             self._started.set()
             root.after(35, _poll)

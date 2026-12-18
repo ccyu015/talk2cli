@@ -19,6 +19,15 @@ class Features(unittest.TestCase):
         self.assertFalse(differences("今天。", "今天！"))
         self.assertFalse(differences("100", "200"))
 
+    def test_context(self):
+        from breeze_voice.context_terms import review_terms, context_hint
+        self.assertEqual(review_terms("比較難電跟緊縮的營收，論文用 reg 處理文件"),
+                         [("難電", "南電"), ("緊縮", "景碩"), ("reg", "RAG")])
+        for phrase in ("貨幣政策緊縮會影響營收", "文件問答使用伺服器 rack", "論文中提到 .reg 登錄檔"):
+            self.assertFalse(review_terms(phrase))
+            self.assertFalse(context_hint(phrase))
+        self.assertFalse(differences("codex", "Codex"))
+
     def test_model(self):
         model = SimpleNamespace(is_api_mode=False, is_loaded=True, base_url="http://127.0.0.1")
         answer = '[["南店","南電"],["不存在","無效"],["南店","a=b"]]'
@@ -147,7 +156,8 @@ class Features(unittest.TestCase):
             path = Path(folder) / "words"
             app.hotwords = HotwordsManager(path)
             app._reviews = [("扣得斯", "Codex")]
-            show(root, app, [("f9", "F9")])
+            from PIL import Image
+            show(root, app, [("f9", "F9")], Image.new("RGBA", (64, 64), "green"))
             panel = root.children["preferences"]
             panel.withdraw()
             def descend(widget):
@@ -172,8 +182,25 @@ class Features(unittest.TestCase):
             self.assertFalse(app.diagnostics.audio_enabled)
             self.assertFalse(app.cfg.dictation_log)
             self.assertFalse(path.exists())
+            self.assertTrue(panel.mic_icon)
+            next(w for w in descend(panel) if isinstance(w, tk.ttk.Button)
+                 and w["text"] == "比對修正").invoke()
             next(w for w in descend(panel) if isinstance(w, tk.ttk.Button)
                  and w["text"] == "同意加入熱詞").invoke()
+            self.assertEqual(path.read_text("utf8"), "Codex\n")
+            app._reviews = [("比較難電跟緊縮的營收", "比較南電跟景碩的營收")]
+            show(root, app, [("f9", "F9")])
+            boxes = [w for w in descend(panel) if isinstance(w, tk.ttk.Combobox)]
+            self.assertIn("景碩", str(boxes[1]["values"]))
+            edits = [w for w in descend(panel) if isinstance(w, tk.Entry)
+                     and not isinstance(w, tk.ttk.Combobox)]
+            edits[0].delete(0,"end")
+            edits[0].insert(0,"營收")
+            edits[1].delete(0,"end")
+            edits[1].insert(0,"股價")
+            next(w for w in descend(panel) if isinstance(w, tk.ttk.Button)
+                 and w["text"] == "只改這次").invoke()
+            self.assertTrue(any("股價" in w.get("1.0", "end") for w in descend(panel) if isinstance(w, tk.Text)))
             self.assertEqual(path.read_text("utf8"), "Codex\n")
 
 

@@ -780,7 +780,6 @@ class VoiceInputApp:
                 self._last_visual_state = st
             self._tray.title = f"Breeze 語音輸入 | {self._status_text().replace('狀態：', '')}"
             self._tray.menu = self._build_menu()
-            self._tray.update_menu()
         except Exception:
             pass
 
@@ -811,7 +810,7 @@ class VoiceInputApp:
 
     def _preferences(self, icon=None, item=None):
         from breeze_voice.preferences import show
-        self.hud.open_settings(lambda root: show(root, self, HOTKEY_PRESETS))
+        self.hud.open_settings(lambda root: show(root, self, HOTKEY_PRESETS, _make_tray_icon("ready")))
 
     def _open_hotwords(self, icon=None, item=None) -> None:
         if not HOTWORDS_PATH.exists():
@@ -1214,7 +1213,7 @@ class VoiceInputApp:
 
         return Menu(
             MenuItem(self._status_text(), None, enabled=False),
-            MenuItem("設定中心與個人字典", self._preferences),
+            MenuItem("設定中心與個人字典", self._preferences, default=True),
             MenuItem(vram_label, self._toggle_vram),
             MenuItem(history_label, Menu(*history_items)),
             Menu.SEPARATOR,
@@ -1249,6 +1248,9 @@ class VoiceInputApp:
 
 def main() -> int:
     global _INSTANCE_MUTEX_HANDLE
+    # Allow the global shortcut thread to yield ordinary keystrokes promptly during UI work.
+    sys.setswitchinterval(min(sys.getswitchinterval(), 0.001))
+    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Breeze.VoiceInput.Desktop")
     _enable_windows_crisp_dark_ui()
     wait_restart = "--wait-restart" in sys.argv
 
