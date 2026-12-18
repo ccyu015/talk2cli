@@ -1,12 +1,14 @@
 # Breeze Voice Input — Windows Local Traditional Chinese Voice Input
 
-The privacy tab offers opt-in plaintext dictation logs in diagnostics/ (off by default). Raw ASR, rule output, AI output and final text are retained for seven local calendar days. No audio is included. Disable to stop logging or clear the files from the same tab.
+The privacy tab offers opt-in plaintext dictation logs in diagnostics/ (off by default). Raw ASR, rule output, AI output and final text are retained for seven local calendar days. Text logging alone does not retain audio. Disable to stop logging or clear the files from the same tab.
+
+For local audio debugging, add `/.local-audio-debug` to your checkout’s .git/info/exclude before creating an empty `.local-audio-debug` file in the project root. Restart, enable text logging, then explicitly enable WAV capture for this session. Restarting or disabling text logging stops capture. The same seven-day retention and clear button cover both text and WAV files. Keep these files private.
 
 ## Windows preview
 
 Build from a checkout on Windows with Python 3.11 x64, Tcl/Tk and .NET Framework 4.x using `python scripts/build_installer.py dist/BreezeSetup.exe`. The bootstrapper requires Python and internet access, creates a fresh BreezeVoiceInput subdirectory and runs setup.ps1. Launch start_background.vbs after installation.
 
-Use the tray settings center to compare recent text, review local Qwen suggestions and approve terms. Fixed replacements are global. Suggestions require a loaded local model. Cloud ASR can receive prompt terms. Previous log files remain untouched. Foreground checks do not detect tab changes within a window.
+Use the tray settings center to compare recent text, review local Qwen suggestions and approve terms. Fixed replacements are global. Suggestions require a loaded local model. Cloud ASR can receive prompt terms. Clearing diagnostics leaves legacy application logs untouched. Foreground checks do not detect tab changes within a window.
 
 [English](README.md) | [繁體中文](README.zh-TW.md)
 

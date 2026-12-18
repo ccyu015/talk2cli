@@ -126,13 +126,21 @@ class Features(unittest.TestCase):
             self.assertFalse(clip.exists())
 
     def test_settings(self):
+        self.check_settings(True)
+
+    def test_public_settings(self):
+        self.check_settings(False)
+
+    def check_settings(self, developer):
+        from breeze_voice.diagnostics import Diagnostics
         with tempfile.TemporaryDirectory() as folder:
             root = tk.Tk()
             root.withdraw()
             self.addCleanup(root.destroy)
             app = Mock()
-            app.diagnostics.developer = True
-            app.diagnostics.audio_enabled = False
+            if developer:
+                (Path(folder) / ".local-audio-debug").touch()
+            app.diagnostics = Diagnostics(Path(folder) / "diagnostics")
             app.cfg = SimpleNamespace(dictation_log=False, hotkey="f9", recording_mode="toggle", idle_unload_minutes=5,
                                       show_hud=True, restore_clipboard=True, llm_polish_enabled=True,
                                       asr_backend="local", llm_backend="local")
@@ -154,10 +162,12 @@ class Features(unittest.TestCase):
             self.assertFalse(switch.instate(["selected"]))
             switch.invoke()
             self.assertTrue(app.cfg.dictation_log)
-            audio = next(w for w in descend(panel) if isinstance(w, tk.ttk.Checkbutton)
-                         and "同步保存" in w["text"])
-            audio.invoke()
-            self.assertTrue(app.diagnostics.audio_enabled)
+            audio = [w for w in descend(panel) if isinstance(w, tk.ttk.Checkbutton)
+                     and "同步保存" in w["text"]]
+            self.assertEqual(len(audio), int(developer))
+            if developer:
+                audio[0].invoke()
+                self.assertTrue(app.diagnostics.audio_enabled)
             switch.invoke()
             self.assertFalse(app.diagnostics.audio_enabled)
             self.assertFalse(app.cfg.dictation_log)
