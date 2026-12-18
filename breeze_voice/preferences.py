@@ -1,4 +1,5 @@
 """Settings and correction review on the existing Tk event loop."""
+import os
 import queue
 import threading
 import tkinter as tk
@@ -235,3 +236,42 @@ def show(root, app, keys):
     toggle("貼上後還原剪貼簿", "restore_clipboard")
     label(prefs, f"語音辨識  {app.cfg.asr_backend}     校對  {app.cfg.llm_backend}     後端與麥克風可從系統匣切換")
     button(row(prefs), "測試麥克風", lambda: apply(app._test_microphone))
+
+    privacy = ttk.Frame(tabs, padding=16)
+    tabs.add(privacy, text="  隱私與除錯  ")
+    enabled = tk.BooleanVar(window, app.cfg.dictation_log is True)
+
+    def change_logging():
+        before = app.cfg.dictation_log
+        try:
+            if apply(app._toggle_bool_setting("dictation_log")):
+                app._log_this_clip = False
+        except OSError:
+            app.cfg.dictation_log = before
+            alert("無法儲存設定，請確認設定檔可寫入。")
+        enabled.set(app.cfg.dictation_log is True)
+
+    ttk.Checkbutton(row(privacy), text="保存辨識文字日誌（預設關閉）",
+                    variable=enabled, command=change_logging).pack(side="left")
+    label(privacy, "開啟後從下一次錄音開始，將原文、規則處理、AI 校對與最終文字存為本機明文。")
+    label(privacy, "不保存錄音。保留今天及前六天，啟動和跨日時自動清理。")
+    label(privacy, "關閉只停止新增。清除僅影響此功能的日誌，不影響個人字典或最近紀錄。")
+
+    def open_folder():
+        try:
+            app.diagnostics.directory.mkdir(exist_ok=True)
+            os.startfile(str(app.diagnostics.directory))
+        except OSError:
+            alert("無法開啟日誌資料夾。")
+
+    def clear_logs():
+        if ask("永久刪除所有辨識文字日誌？"):
+            try:
+                count = app.diagnostics.clear()
+                messagebox.showinfo("Breeze", f"已刪除 {count} 個日誌檔。", parent=window)
+            except OSError:
+                alert("部分日誌無法刪除，請確認檔案未遭鎖定。")
+
+    bar = row(privacy)
+    button(bar, "開啟日誌資料夾", open_folder)
+    button(bar, "清除辨識日誌…", lambda: apply(clear_logs))

@@ -29,6 +29,7 @@ from pystray import Menu, MenuItem
 from breeze_voice.asr_api import resolve_asr_api_key, transcribe_via_gemini, transcribe_via_openai_compatible
 from breeze_voice.audio_recorder import InputDeviceInfo, OnDemandRecorder, list_input_devices, normalize_audio, save_wav_16k
 from breeze_voice.clipboard_paste import foreground_handle, paste_text_at_cursor, set_clipboard_text
+from breeze_voice.diagnostics import Diagnostics
 from breeze_voice.config import APP_DIR, CONFIG_PATH, HOTWORDS_PATH, LOG_PATH, AppConfig, load_config, save_config
 from breeze_voice.hotkey_listener import HOTKEY_PRESETS, GlobalHotkeyListener
 from breeze_voice.hotwords import HotwordsManager
@@ -420,6 +421,9 @@ class VoiceInputApp:
 
     def __init__(self) -> None:
         self.cfg = load_config()
+        self.diagnostics = Diagnostics(APP_DIR / "diagnostics")
+        self.diagnostics.expire()
+        self._log_this_clip = False
         if not HOTWORDS_PATH.exists():
             example = APP_DIR / "hotwords.example.txt"
             if example.exists():
@@ -479,6 +483,7 @@ class VoiceInputApp:
             return
 
         self._target = foreground_handle()
+        self._log_this_clip = self.cfg.dictation_log is True
         # If VRAM was previously released, immediately begin loading ASR + LLM in parallel while user talks!
         reloading = not self.worker.is_loaded or (self.cfg.llm_polish_enabled and not self.polisher.is_loaded)
         if not self.worker.is_loaded:
@@ -617,7 +622,8 @@ class VoiceInputApp:
             if self.cfg.llm_polish_enabled:
                 self.hud.show("✨ AI 校對去贅詞中...", bg="#1E1E2E", accent="#9B59B6")
             repls = self.hotwords.merged_replacements(self.cfg.custom_replacements)
-            text, polish_s, used_llm = self.polisher.polish(raw_text, extra_replacements=repls)
+            trace = {} if self._log_this_clip and self.cfg.dictation_log else None
+            text, polish_s, used_llm = self.polisher.polish(raw_text, extra_replacements=repls, trace=trace)
 
             self._reviews = [(raw_text, text), *self._reviews[:9]]
             self._record_history(text)
@@ -628,6 +634,11 @@ class VoiceInputApp:
                 restore=self.cfg.restore_clipboard,
                 restore_delay_ms=self.cfg.paste_restore_delay_ms,
                 smart_terminal_paste=self.cfg.smart_terminal_paste,
+            )
+            self.diagnostics.write(
+                self.cfg.dictation_log, trace, final_text=output_text, paste_method=paste_res.method,
+                paste_ok=paste_res.ok, asr_backend=self.cfg.asr_backend, llm_backend=self.cfg.llm_backend,
+                audio_seconds=duration, asr_seconds=elapsed, llm_seconds=polish_s,
             )
             logger.info("Transcribed audio=%.2fs asr=%.2fs llm=%.2fs paste=%s", duration, elapsed, polish_s, paste_res.method)
             if paste_res.method == "focus_changed":
@@ -704,6 +715,7 @@ class VoiceInputApp:
     # ---------- Idle VRAM watcher ----------
     def _idle_watcher_loop(self) -> None:
         while not self._stop_event.wait(timeout=15.0):
+            self.diagnostics.expire()
             mins = int(self.cfg.idle_unload_minutes or 0)
             if mins <= 0:
                 continue

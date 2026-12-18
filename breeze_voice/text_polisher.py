@@ -456,6 +456,7 @@ class LocalLLMPolisher:
         raw_text: str,
         timeout_s: float = 10.0,
         extra_replacements: dict[str, str] | None = None,
+        trace: dict | None = None,
     ) -> tuple[str, float, bool]:
         """Run Layer-1 rules + optional Layer-2 LLM polishing.
 
@@ -470,10 +471,14 @@ class LocalLLMPolisher:
             replacements,
             enforce_traditional=enforce_tw,
         )
+        if trace is not None:
+            trace.update(raw_text=raw_text, rule_text=cleaned, llm_output=None, llm_status="skipped")
         if not self.cfg.llm_polish_enabled or not _needs_llm_polish(cleaned):
             return cleaned, 0.0, False
 
         t0 = time.perf_counter()
+        if trace is not None:
+            trace["llm_status"] = "fallback"
         messages = [*_FEW_SHOT_MESSAGES, {"role": "user", "content": cleaned}]
         max_tokens = max(48, min(384, int(len(cleaned) * 2.2) + 24))
 
@@ -526,6 +531,8 @@ class LocalLLMPolisher:
             # Strip accidental outer quotes if model wrapped output
             if len(out) >= 2 and ((out[0] == "「" and out[-1] == "」") or (out[0] == '"' and out[-1] == '"')):
                 out = out[1:-1].strip()
+            if trace is not None:
+                trace.update(llm_output=out, llm_status="rejected")
             # Guard against hallucinated long answers or empty responses
             if not out or len(out) > max(int(len(cleaned) * 1.8) + 16, 36):
                 logger.warning("LLM output rejected by safety guard (in=%d, out=%d)", len(cleaned), len(out))
@@ -538,6 +545,8 @@ class LocalLLMPolisher:
                 enforce_traditional=enforce_tw,
             )
             self._last_used = time.monotonic()
+            if trace is not None:
+                trace["llm_status"] = "accepted"
             return out, time.perf_counter() - t0, True
         except Exception as exc:
             logger.warning("LLM polish request failed (%s); falling back to rule-cleaned text.", type(exc).__name__)

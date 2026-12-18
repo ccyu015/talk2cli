@@ -45,6 +45,7 @@
   "llm_api_key": "",
   "enforce_traditional_chinese": true,
   "custom_replacements": {},
+  "dictation_log": false,
   "show_hud": true,
   "play_beep": false
 }

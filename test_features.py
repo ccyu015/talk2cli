@@ -52,13 +52,54 @@ class Features(unittest.TestCase):
             write.assert_called_once()
             paste.assert_not_called()
 
+    def test_logging(self):
+        from datetime import date, timedelta
+        from breeze_voice.config import AppConfig, load_config, save_config
+        from breeze_voice.diagnostics import Diagnostics
+        from breeze_voice.text_polisher import LocalLLMPolisher
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            path = base / "config.json"
+            path.write_text("{}", encoding="utf8")
+            cfg = load_config(path)
+            self.assertFalse(cfg.dictation_log)
+            log = Diagnostics(base / "diagnostics")
+            log.write(cfg.dictation_log, {"raw_text": "private"})
+            self.assertFalse(log.directory.exists())
+            cfg.dictation_log = True
+            save_config(cfg, path)
+            self.assertTrue(load_config(path).dictation_log)
+            model = LocalLLMPolisher(AppConfig())
+            trace = {}
+            result = {"choices":[{"message":{"content":"這是一個科學功能"}}]}
+            with patch.object(model, "wait_until_ready", return_value=True), patch(
+                    "urllib.request.urlopen", return_value=io.BytesIO(json.dumps(result).encode())):
+                final, _, used = model.polish("這是一個可選功能", trace=trace)
+            self.assertTrue(used)
+            log.write(True, trace, final_text=final)
+            file = next(log.directory.glob("*.jsonl"))
+            data = json.loads(file.read_text("utf8"))
+            self.assertIn("可選", data["raw_text"])
+            self.assertIn("可選", data["rule_text"])
+            self.assertIn("科學", data["llm_output"])
+            self.assertIn("科學", data["final_text"])
+            log.write(False, trace)
+            self.assertEqual(len(file.read_text("utf8").splitlines()), 1)
+            for age in (6, 7):
+                (log.directory / f"dictation-{date.today()-timedelta(days=age)}.jsonl").touch()
+            other = log.directory / "other.jsonl"
+            other.touch()
+            Diagnostics(log.directory).expire()
+            self.assertEqual(log.clear(), 2)
+            self.assertTrue(other.exists())
+
     def test_settings(self):
         with tempfile.TemporaryDirectory() as folder:
             root = tk.Tk()
             root.withdraw()
             self.addCleanup(root.destroy)
             app = Mock()
-            app.cfg = SimpleNamespace(hotkey="f9", recording_mode="toggle", idle_unload_minutes=5,
+            app.cfg = SimpleNamespace(dictation_log=False, hotkey="f9", recording_mode="toggle", idle_unload_minutes=5,
                                       show_hud=True, restore_clipboard=True, llm_polish_enabled=True,
                                       asr_backend="local", llm_backend="local")
             path = Path(folder) / "words"
@@ -71,6 +112,16 @@ class Features(unittest.TestCase):
                 for child in widget.winfo_children():
                     yield child
                     yield from descend(child)
+            switch = next(w for w in descend(panel) if isinstance(w, tk.ttk.Checkbutton)
+                          and "保存辨識文字" in w["text"])
+            app.recorder.is_recording = app._busy_transcribing = False
+            app._toggle_bool_setting.side_effect = lambda field: lambda: setattr(
+                app.cfg, field, not getattr(app.cfg, field))
+            self.assertFalse(switch.instate(["selected"]))
+            switch.invoke()
+            self.assertTrue(app.cfg.dictation_log)
+            switch.invoke()
+            self.assertFalse(app.cfg.dictation_log)
             self.assertFalse(path.exists())
             next(w for w in descend(panel) if isinstance(w, tk.ttk.Button)
                  and w["text"] == "同意加入熱詞").invoke()

@@ -1,5 +1,7 @@
 # Breeze Voice Input — Windows Local Traditional Chinese Voice Input
 
+The privacy tab offers opt-in plaintext dictation logs in diagnostics/ (off by default). Raw ASR, rule output, AI output and final text are retained for seven local calendar days. No audio is included. Disable to stop logging or clear the files from the same tab.
+
 ## Windows preview
 
 Build from a checkout on Windows with Python 3.11 x64, Tcl/Tk and .NET Framework 4.x using `python scripts/build_installer.py dist/BreezeSetup.exe`. The bootstrapper requires Python and internet access, creates a fresh BreezeVoiceInput subdirectory and runs setup.ps1. Launch start_background.vbs after installation.

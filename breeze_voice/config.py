@@ -74,6 +74,7 @@ class AppConfig:
     custom_replacements: dict[str, str] = field(default_factory=dict)
 
     # UI & feedback
+    dictation_log: bool = False
     show_hud: bool = True
     play_beep: bool = False
 
@@ -98,6 +99,7 @@ def load_config(path: Path = CONFIG_PATH) -> AppConfig:
             pass
     else:
         save_config(cfg, path)
+    cfg.dictation_log = cfg.dictation_log is True
     cfg.model_path = _resolve_app_path(cfg.model_path)
     cfg.llm_model_path = _resolve_app_path(cfg.llm_model_path)
     cfg.llm_server_path = _resolve_app_path(cfg.llm_server_path)
