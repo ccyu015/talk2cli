@@ -7,7 +7,7 @@ from tkinter import messagebox, ttk
 from tkinter.scrolledtext import ScrolledText
 
 from .context_terms import classified_terms, correction_span
-from .learning import differences, local_candidates, save_words, valid
+from .learning import deduplicate_words, differences, local_candidates, save_words, valid, word_key
 
 
 def show(root, app, keys, icon=None):
@@ -71,19 +71,30 @@ def show(root, app, keys, icon=None):
     def store(value):
         nonlocal baseline
         try:
-            save_words(path, baseline, value)
+            value, removed = save_words(path, baseline, value)
         except (ValueError, OSError) as exc:
             alert(str(exc))
             return False
         baseline = value
         editor.delete("1.0", "end")
         editor.insert("1.0", value)
-        status.set("已儲存，下次錄音生效")
+        status.set(f"已儲存，移除 {removed} 筆重複項目" if removed else "已儲存，下次錄音生效")
         return True
+
+    def remove_duplicates():
+        cleaned, removed = deduplicate_words(content())
+        if not removed:
+            status.set("沒有重複項目")
+            return
+        editor.edit_separator()
+        editor.replace("1.0", "end-1c", cleaned)
+        editor.edit_separator()
+        status.set(f"移除 {removed} 筆，請儲存字典")
 
     reload_words()
     bar = row(words)
     button(bar, "儲存字典", lambda: store(content()))
+    button(bar, "移除重複", remove_duplicates)
     button(bar, "重新載入", reload_words)
     ttk.Label(bar, textvariable=status).pack(side="left")
     window.protocol("WM_DELETE_WINDOW", lambda: window.destroy() if
@@ -219,7 +230,7 @@ def show(root, app, keys, icon=None):
         if baseline != content():
             return alert("請先儲存個人字典的編輯。")
         line = f"{a}={b}" if fixed else b
-        exists = line in {s.strip() for s in baseline.splitlines()}
+        exists = word_key(line) in {word_key(s) for s in baseline.splitlines()}
         if fixed and not ask(f"所有情境都會替換「{a}」為「{b}」，確定嗎？"):
             return
         if exists or store(line + "\n" + baseline):

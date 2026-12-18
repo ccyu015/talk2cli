@@ -52,6 +52,15 @@ class Features(unittest.TestCase):
                 local_candidates(model, "今天南店")
             call.assert_called_once()
 
+    def test_deduplication(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "words"
+            original = "# 台股\n南電\n 南電 \n\n# 台股\n南店 = 南電\n南店=南電\n難電=南電\nRAG\nrag"
+            expected = "# 台股\n南電\n\n# 台股\n南店 = 南電\n難電=南電\nRAG\nrag"
+            self.assertEqual(save_words(path, "", original), (expected, 2))
+            self.assertEqual(path.read_text("utf8"), expected)
+            self.assertEqual(save_words(path, expected, expected), (expected, 0))
+
     def test_dictionary(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "words"
@@ -224,6 +233,15 @@ class Features(unittest.TestCase):
             self.assertTrue(any("政策緊縮，比較南電跟景碩的營收" in w.get("1.0", "end")
                                 for w in descend(panel) if isinstance(w, tk.Text)))
             self.assertEqual(path.read_text("utf8"), "景碩\nCodex\n")
+            editor = next(w for w in descend(panel) if isinstance(w, tk.Text)
+                          and w.get("1.0", "end-1c") == "景碩\nCodex\n")
+            editor.insert("end", "南電\n南電\n")
+            buttons = {w["text"]:w for w in descend(panel) if isinstance(w, tk.ttk.Button)}
+            buttons["移除重複"].invoke()
+            self.assertEqual(editor.get("1.0", "end-1c"), "景碩\nCodex\n南電\n")
+            self.assertEqual(path.read_text("utf8"), "景碩\nCodex\n")
+            buttons["儲存字典"].invoke()
+            self.assertEqual(path.read_text("utf8"), "景碩\nCodex\n南電\n")
 
 
 if __name__ == "__main__":

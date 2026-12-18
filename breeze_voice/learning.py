@@ -59,7 +59,31 @@ def local_candidates(model, raw, vocabulary=""):
                               if a.casefold() != b.casefold() and (not options or (a, b) in options)))
 
 
+def word_key(line):
+    line = line.strip()
+    if not line or line.startswith("#"):
+        return None
+    parts = tuple(item.strip() for item in line.split("="))
+    return parts if len(parts) <= 2 and all(parts) else None
+
+
+def deduplicate_words(content):
+    """Keep first spelling and position, including independent aliases and comments."""
+    seen, kept = set(), []
+    removed = 0
+    for line in content.splitlines(keepends=True):
+        key = word_key(line)
+        if key is not None:
+            if key in seen:
+                removed += 1
+                continue
+            seen.add(key)
+        kept.append(line)
+    return "".join(kept), removed
+
+
 def save_words(path: Path, original: str, content: str):
+    content, removed = deduplicate_words(content)
     sources = set()
     for i, line in enumerate(content.splitlines(), 1):
         line = line.strip()
@@ -78,3 +102,4 @@ def save_words(path: Path, original: str, content: str):
         os.replace(temp, path)
     finally:
         temp.unlink(missing_ok=True)
+    return content, removed
