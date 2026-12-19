@@ -137,7 +137,8 @@ def show(root, app, keys, icon=None):
                 field.insert(0, pairs[index][i])
 
     def display(items):
-        pairs[:] = list(dict.fromkeys(items))
+        _, blocked = corrections.learned_pairs(corrections.repeated_unit(raw) or raw, feedback)
+        pairs[:] = [p for p in dict.fromkeys(items) if p not in blocked]
         choices.set("")
         known = confirmed_terms(edit.get("1.0", "end-1c")) if items else []
         choices["values"] = [("已校對  " if (a,b) in known else "待確認  ") +
@@ -169,8 +170,9 @@ def show(root, app, keys, icon=None):
         known, pending = classified_terms(raw, output)
         options = corrections.candidates(raw, app.hotwords.terms(), feedback)
         display(options + known)
-        if pending:
-            tips.set(f"待確認 {len(pending)} 筆，已校對 {len(known)} 筆。請確認候選詞再儲存。")
+        count = sum(p not in known for p in pairs)
+        if count:
+            tips.set(f"待確認 {count} 筆，已校對 {len(known)} 筆。可直接修正並複製，不改字典。")
         elif known:
             tips.set(f"已校對 {len(known)} 個專有名詞，可直接加入熱詞。")
         elif raw:
@@ -232,7 +234,7 @@ def show(root, app, keys, icon=None):
                 else:
                     known, pending = classified_terms(raw, edit.get("1.0", "end-1c"))
                     items = [pair for pair in items if pair not in known]
-                    display(items + pending + known)
+                    display(items + corrections.candidates(raw, app.hotwords.terms(), feedback) + known)
                     if not items and pending:
                         tips.set("千問沒有新建議，保留依上下文找到的待確認詞。")
                     elif not items and known:
@@ -268,18 +270,25 @@ def show(root, app, keys, icon=None):
         a, b = src.get().strip(), dst.get().strip()
         if not valid(a) or not valid(b) or a == b or a not in raw:
             return alert("請選擇原文中的詞和正確詞。")
-        if not corrections.topic(raw, a) and accept:
+        scope = corrections.repeated_unit(raw) or raw
+        if not corrections.topic(scope, a) and accept:
             return alert("無法判斷語境，請選擇只改本段或加入熱詞。")
         try:
-            corrections.remember(raw, a, b, accept, feedback)
+            if not corrections.remember(scope, a, b, accept, feedback):
+                return alert('未儲存，請確認原詞位置與語境。')
         except OSError:
             return alert("無法儲存本機學習紀錄。")
-        where = correction_span(edit.get("1.0", "end-1c"), a, b)
-        if accept and where:
-            edit.replace(f"1.0+{where[0]}c", f"1.0+{where[1]}c", b)
+        where = corrections.manual_spans(edit.get("1.0", "end-1c"), a, b)
+        if accept:
+            for start, end in reversed(where):
+                edit.replace(f"1.0+{start}c", f"1.0+{end}c", b)
         display([p for p in pairs if p != (a,b)])
-        tips.set(("已記住語境，" + ("已修正本段" if where else "請確認本段文字"))
-                 if accept else "已在本機記錄拒絕")
+        if not accept:
+            tips.set("已在本機記錄拒絕")
+        elif (a,b) in corrections.allowed(scope, [(a,b)], feedback):
+            tips.set("已記住語境，" + ("已修正本段" if where else "請確認本段文字"))
+        else:
+            tips.set("已記錄選擇，詞界或保護規則限制自動修改，請確認本段文字。")
 
     def clear_feedback():
         if ask("清除所有本機語境確認及拒絕紀錄？個人熱詞會保留。"):
@@ -297,17 +306,24 @@ def show(root, app, keys, icon=None):
     analyze_button.pack(side="left", padx=(0, 8))
     button(actions, "複製修正版", lambda: app._copy_text(edit.get("1.0", "end-1c")))
     bar = row(review)
-    def apply_once():
+    def apply_once(copy=False):
         a, b = src.get().strip(), dst.get().strip()
         value = edit.get("1.0", "end-1c")
-        span = correction_span(value, a, b)
-        if not span or not b:
-            return alert("無法確認唯一位置，請直接編輯文字。")
-        edit.replace(f"1.0+{span[0]}c", f"1.0+{span[1]}c", b)
-        tips.set("僅修改本段，未變更字典。完成後按「複製修正版」。")
+        spans = corrections.manual_spans(value, a, b)
+        if not spans or not b:
+            return alert("無法確認位置，請直接編輯文字。")
+        for start, end in reversed(spans):
+            edit.replace(f"1.0+{start}c", f"1.0+{end}c", b)
+        display([pair for pair in pairs if pair != (a,b)])
+        if copy:
+            app._copy_text(edit.get("1.0", "end-1c"))
+            tips.set("僅修改本段，未變更字典。請看複製通知。")
+        else:
+            tips.set("僅修改本段，未變更字典。完成後按「複製修正版」。")
 
     button(bar, "修正並加入熱詞", lambda: learn(False))
     button(bar, "只改本段", apply_once)
+    button(bar, "修正並複製", lambda: apply_once(True))
     button(bar, "所有情境固定替換…", lambda: learn(True))
     feedback_bar = row(review)
     button(feedback_bar, "修正並記住語境", lambda: feedback_action(True))

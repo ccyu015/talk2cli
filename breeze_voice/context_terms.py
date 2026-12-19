@@ -1,7 +1,12 @@
-"""Supply likely terminology to the model, never apply unconditional substitutions."""
+"""Supply contextual terminology without unconditional substitutions."""
 import re
 
-# Hints are scoped to nearby clauses; the model still decides whether to edit.
+
+_CLAUSE_BREAK = re.compile(r"[，。！？；,!?;\r\n]|(?<![A-Za-z0-9])\.(?!reg\b)|(?<=[A-Za-z0-9])\.(?![A-Za-z0-9])", re.I)
+_FINANCE = r"營收|股價|財報|載板|本益比"
+_POLICY = r"政策|貨幣|經濟|信用|央行|財政|資金"
+_DEDUP = r"重複|重覆|字典|詞庫|空白行|去重|熱詞"
+_GARDEN = r"花園|園藝|菜園|農田|植物|盆栽|害蟲|昆蟲|小狗|寵物|小貓|驅蟲|除蟲|殺蟲"
 _CUES = (
     (r"營收|股價|財報|毛利|載板|股票|台股|股利|獲利|本益比",
      r"南店|難電|難念|男電|南墊|緊縮|景碩|錦碩|景朔|欣興|新興",
@@ -18,35 +23,147 @@ _CUES = (
 )
 
 
-def context_hint(text):
-    hints = []
-    for topic, terms, hint in _CUES:
-        for hit in re.finditer(terms, text, re.I):
-            near = text[max(0, hit.start()-24):hit.end()+24]
-            if hit.group().lower() == "緊縮" and re.search(r"政策|貨幣|央行|財政", near):
-                continue
-            if hit.group().lower() in ("reg", "rack") and re.search(r"登錄|機架|伺服器|\.reg", near, re.I):
-                continue
-            if re.search(topic, near, re.I):
-                hints.append(hint)
-                break
+def clauses(text):
+    start = 0
+    for separator in _CLAUSE_BREAK.finditer(text):
+        part = text[start:separator.start()]
+        if part.strip():
+            yield start, part
+        start = separator.end()
+    if text[start:].strip():
+        yield start, text[start:]
+
+
+def _distance(part, hit, pattern):
+    return min((max(hit.start() - clue.end(), clue.start() - hit.end(), 0)
+                for clue in re.finditer(pattern, part)), default=float("inf"))
+
+
+def _dedup_context(part, hit):
+    positive = _distance(part, hit, _DEDUP)
+    if re.match(r"了[零〇一二三四五六七八九十百千兩\d]+行", part[hit.end():]):
+        positive = 0
+    return positive < _distance(part, hit, _GARDEN)
+
+
+def _repeat_context(part, hit):
+    return (bool(re.match(r"的蟲", part[hit.end():]))
+            or _distance(part, hit, _DEDUP + r"|辨識|錯字|校對")
+            < _distance(part, hit, _GARDEN))
+
+
+def _qwen_context(part, hit):
+    left, right = part[:hit.start()].rstrip(), part[hit.end():].lstrip()
+    if re.search(r"[\d零〇一二三四五六七八九十百千萬万億亿兆兩两幾數点點]$", left):
+        return False
+    if re.match(r"(?:元|塊|美元|台幣|港幣|人|筆|個|萬|億|套|參數|不要|不能|不可以|別|勿|記得|務必|必須|得)", right):
+        return False
+    actor = re.search(r"(?:讓|叫|啟動|開啟|開襟|啟用|使用|用|呼叫|載入|選擇|切換(?:到)?)(?:本機)?$", left)
+    qualifier = re.search(r"(?:本機|語言模型|AI模型|辨識模型)\s*$", left, re.I)
+    model = re.match(r"(?:語言|文字|語音|校對|辨識)?模型", right)
+    task = re.match(r"(?:分析|校對|辨識|幫我)", right)
+    # A bare amount used to fund a trade is not a model name.
+    if not (model or qualifier) and re.search(
+            r"買|賣|投資|交易|下單|存款|銀行|現金|資金|錢|貸款|利息|預算|金額|付款|轉帳|匯款", part):
+        return False
+    return bool((model and (actor or qualifier or left.endswith("請"))) or
+                (task and (actor or qualifier)) or qualifier and not right)
+
+
+def _stock_context(part, hit):
+    if hit.group() == "南店" and (part[:hit.start()].endswith(("台", "臺", "濟"))
+                              or re.search(r"分店|門市|總店|商店|店長|[北東西]店|店面|店舖|店鋪", part)):
+        return False
+    return bool(re.search(_FINANCE, part))
+
+
+def _nandian_context(part, hit):
+    return (_stock_context(part, hit)
+            and bool(re.search(r"(?:比較|對比|分析|查詢|查一下)\s*$", part[:hit.start()]))
+            and bool(re.match(r"(?:跟|和|與|及|、|的營收)", part[hit.end():])))
+
+
+def _jingshuo_context(part, hit):
+    left, right = part[:hit.start()], part[hit.end():]
+    if not (_stock_context(part, hit)
+            and re.search(r"(?:比較|對比|分析|查詢|查一下|跟|和|與|及|、)\s*$", left)
+            and re.match(r"\s*(?:的?(?:" + _FINANCE + r")|跟|和|與|及|、|$)", right)):
+        return False
+    # A new comparison can follow an unpunctuated policy clause.
+    comparisons = list(re.finditer(r"比較|對比|分析|查詢|查一下", left))
+    relevant_left = left[comparisons[-1].start():] if comparisons else left
+    if re.search(_POLICY, relevant_left):
+        return False
+    if re.match(r"\s*的?(?:" + _FINANCE + r")", right):
+        return True
+    return not re.search(_POLICY, right)
+
+
+def _rag_context(part, hit):
+    return (bool(re.search(_CUES[1][0], part, re.I))
+            and not re.search(r"登錄|機架|伺服器|\.reg", part, re.I))
+
+
+_RULES = (
+    (r"去蟲", "去重", _dedup_context),
+    (r"蟲父", "重複", _repeat_context),
+    (r"千萬", "千問", _qwen_context),
+    (r"南店|難電|男電|南墊", "南電", _stock_context),
+    (r"難念", "南電", _nandian_context),
+    (r"緊縮", "景碩", _jingshuo_context),
+    (r"碩士任務", "碩士論文", lambda part, hit: re.search(r"論文|研究|3GPP|檢索|文件|RAG", part, re.I)),
+    (_CUES[1][1], "RAG", _rag_context),
+    (r"keyhob|給他爸", "GitHub", lambda part, hit: re.search(_CUES[2][0], part, re.I)),
+)
+
+
+def _rule_hits(part):
+    for pattern, target, eligible in _RULES:
+        for hit in re.finditer(pattern, part, re.I):
+            if hit.group().casefold() != target.casefold() and eligible(part, hit):
+                yield hit, target
+
+
+def _location(index, part, hit):
+    occurrence = part[:hit.start()].count(hit.group()) + 1
+    return f"第{index}子句第{occurrence}次「{hit.group()}」"
+
+
+def _hint_text(hints):
     if not hints:
         return ""
-    return "依各子句語意修正近音誤聽，不要額外列出提示詞。" + "。".join(hints) + "。"
+    return ("依各子句語意修正近音誤聽，不要額外列出提示詞。"
+            "子句按逗號、句號、問號、驚嘆號、分號及換行分隔，只計非空子句。"
+            + "。".join(hints) + "。")
+
+
+def context_hint(text):
+    hints = []
+    for index, (_, part) in enumerate(clauses(text), 1):
+        for topic, terms, hint in _CUES:
+            for hit in re.finditer(terms, part, re.I):
+                near = part[max(0, hit.start()-24):hit.end()+24]
+                word = hit.group().lower()
+                if word == "緊縮" and not _jingshuo_context(part, hit):
+                    continue
+                if word == "難念" and not _nandian_context(part, hit):
+                    continue
+                if word in ("reg", "rack") and not _rag_context(part, hit):
+                    continue
+                if re.search(topic, near, re.I):
+                    hints.append(_location(index, part, hit) + "附近：" + hint)
+    return _hint_text(hints)
 
 
 def polish_messages(text, examples):
     hint = context_hint(text)
-    suggestions = review_terms(text)
+    suggestions = []
+    for index, (_, part) in enumerate(clauses(text), 1):
+        for hit, target in _rule_hits(part):
+            suggestions.append(_location(index, part, hit) + f"可能是「{target}」")
     if suggestions:
-        hint += "依語境核對以下近音候選，僅修正對應詞所在的語句：" + "；".join(
-            f"{a}可能是{b}" for a, b in suggestions)
-        if ("去蟲", "去重") in suggestions:
-            hint += "。正在討論刪除重複資料的功能，該操作術語寫作「去重」，包含多次提及。"
-        if ("蟲父", "重複") in suggestions:
-            hint += "。此處口述在解釋字形，指的是「重複的重」，不是「昆蟲的蟲」。"
-        if ("緊縮", "景碩") in suggestions:
-            hint += "。比較公司營收時公司名為景碩，央行貨幣政策緊縮必須保留。"
+        hint += _hint_text(suggestions)
+        hint += "只修正所指位置。字典去重指刪除重複資料，花園去蟲、貨幣政策緊縮、金額及告誡用語應保留。"
     if not hint:
         return [*examples, dict(role="user", content=text)]
     system = ("你是台灣繁中語音校對員。只輸出完整校對稿，修正同音誤聽、補標點、去贅詞。"
@@ -57,56 +174,44 @@ def polish_messages(text, examples):
 
 def review_terms(text):
     """Only offer context matches for review; never replace text here."""
-    matches = []
-    if "去蟲" in text and re.search(r"重複|字典|詞庫|空白行|重覆|去蟲了.{1,4}行", text):
-        matches.append(("去蟲", "去重"))
-    if "蟲父" in text and re.search(r"字典|辨識|昆蟲|錯字|蟲父的蟲", text):
-        matches.append(("蟲父", "重複"))
-    if re.search(r"(?:讓|開啟|使用|請|開襟|叫)千萬(?:模型|分析|校對|幫我|辨識)", text):
-        matches.append(("千萬", "千問"))
-    for part in re.split(r"[，。！？；,\n]", text):
-        if re.search(r"營收|股價|財報|載板|本益比", part):
-            for word in ("南店", "難電", "男電", "南墊"):
-                if word in part:
-                    matches.append((word, "南電"))
-            if re.search(r"(?:比較|對比|分析|查詢|查一下)難念(?:跟|和|與|及|、|的營收)", part):
-                matches.append(("難念", "南電"))
-            if re.search(r"(?:跟|和|與|及|比較|、)緊縮(?:的|和|與|及|營收|股價|財報|$)", part) and (
-                    not re.search(r"政策|貨幣|經濟|信用|央行|財政|資金", part)
-                    or re.search(r"比較.{1,8}(?:跟|和|與)緊縮的營收", part)):
-                matches.append(("緊縮", "景碩"))
-        if "碩士任務" in part and re.search(r"論文|研究|3GPP|檢索|文件|RAG", part, re.I):
-            matches.append(("碩士任務", "碩士論文"))
-        if re.search(_CUES[1][0], part, re.I) and not re.search(r"登錄|機架|伺服器|\.reg", part, re.I):
-            for word in re.findall(_CUES[1][1], part, re.I):
-                if word.casefold() != "rag":
-                    matches.append((word, "RAG"))
-        if re.search(_CUES[2][0], part):
-            for word in re.findall("keyhob|給他爸", part, re.I):
-                matches.append((word, "GitHub"))
+    matches = [(hit.group(), target) for _, part in clauses(text)
+               for hit, target in _rule_hits(part)]
     return list(dict.fromkeys(matches))
 
 
+def _known_pair(source, target):
+    return any(target == correct and re.fullmatch(pattern, source, re.I)
+               for pattern, correct, _ in _RULES)
+
+
+def _scoped_spans(text, source, target):
+    return [(offset + hit.start(), offset + hit.end())
+            for offset, part in clauses(text) for hit, correct in _rule_hits(part)
+            if hit.group() == source and correct == target]
+
+
+def qwen_span(text):
+    """Return the unique context-qualified 千萬 occurrence, if any."""
+    spans = _scoped_spans(text, "千萬", "千問")
+    return spans[0] if len(spans) == 1 else None
+
+
 def correction_span(value, source, target):
-    """Locate an unambiguous editable occurrence, leaving policy wording alone."""
+    """Locate a unique editable occurrence in its own context."""
     if not source or source == target:
         return None
-    positions = list(re.finditer(re.escape(source), value))
-    if (source, target) == ("緊縮", "景碩"):
-        positions = [m for m in positions if
-                     re.search(r"(?:比較|跟|和|與|及|、)\s*$", value[:m.start()])
-                     and re.match(r"\s*(?:的|和|與|及|營收|股價|財報|$)", value[m.end():])]
-    if (source, target) == ("難念", "南電"):
-        positions = [m for m in positions if
-                     re.search(r"(?:比較|對比|分析|查詢|查一下)\s*$", value[:m.start()])]
-    return positions[0].span() if len(positions) == 1 else None
+    if _known_pair(source, target):
+        positions = _scoped_spans(value, source, target)
+    else:
+        positions = [hit.span() for hit in re.finditer(re.escape(source), value)]
+    return positions[0] if len(positions) == 1 else None
 
 
 def classified_terms(raw, value):
     confirmed, pending = [], []
     for a, b in review_terms(raw):
-        if correction_span(value, a, b) or (a in value and b not in value and value.count(a) > 1):
+        if _scoped_spans(value, a, b):
             pending.append((a, b))
-        elif b in value and (a not in value or (a, b) == ("緊縮", "景碩")):
+        elif b in value:
             confirmed.append((a, b))
     return confirmed, pending

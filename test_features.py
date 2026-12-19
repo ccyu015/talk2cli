@@ -292,6 +292,14 @@ class Features(unittest.TestCase):
             self.assertTrue(any("政策緊縮，比較南電跟景碩的營收" in w.get("1.0", "end")
                                 for w in descend(panel) if isinstance(w, tk.Text)))
             self.assertEqual(path.read_text("utf8"), "景碩\nCodex\n")
+            sample = "用 codecs 開發程式"
+            app._reviews = [(sample, sample)]
+            controls = {w["text"]:w for w in descend(panel) if isinstance(w, tk.ttk.Button)}
+            controls["更新紀錄"].invoke()
+            self.assertIn("Codex", str(boxes[1]["values"]))
+            controls["修正並複製"].invoke()
+            app._copy_text.assert_called_once_with("用 Codex 開發程式")
+            self.assertEqual(path.read_text("utf8"), "景碩\nCodex\n")
             editor = next(w for w in descend(panel) if isinstance(w, tk.Text)
                           and w.get("1.0", "end-1c") == "景碩\nCodex\n")
             editor.insert("end", "南電\n南電\n")

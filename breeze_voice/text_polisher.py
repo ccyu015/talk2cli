@@ -488,20 +488,28 @@ class LocalLLMPolisher:
         )
         if trace is not None:
             trace.update(raw_text=raw_text, rule_text=cleaned, llm_output=None, llm_status="skipped")
-        if not self.cfg.llm_polish_enabled or not _needs_llm_polish(cleaned):
-            return cleaned, 0.0, False
+        if not self.cfg.llm_polish_enabled:
+            return cleaned, 0., False
 
         from . import corrections
         limited = not self.cfg.full_rewrite
+        unit = corrections.repeated_unit(cleaned) if limited else None
+        if not _needs_llm_polish(unit or cleaned):
+            return cleaned, 0., False
         if limited:
-            pairs = corrections.allowed(cleaned, corrections.candidates(cleaned, vocabulary))
+            previous = unit or cleaned
+            fragment, pairs = corrections.prepare(previous, vocabulary)
+            if previous != fragment:
+                cleaned = cleaned.replace(previous, fragment) if unit else fragment
+                if trace is not None:
+                    trace["feedback_applied"] = True
             if not pairs:
                 return cleaned, 0., False
         t0 = time.perf_counter()
         if trace is not None:
             trace["llm_status"] = "fallback"
         from .context_terms import polish_messages
-        messages = (corrections.messages(cleaned, pairs) if limited else
+        messages = (corrections.messages(fragment, pairs) if limited else
                     polish_messages(cleaned, _FEW_SHOT_MESSAGES))
         max_tokens = max(48, min(384, int(len(cleaned) * 2.2) + 24))
 
@@ -554,7 +562,9 @@ class LocalLLMPolisher:
             if trace is not None:
                 trace.update(llm_output=out, llm_status="rejected")
             if limited:
-                revised = corrections.apply_ids(cleaned, pairs, out)
+                revised = corrections.apply_ids(fragment, pairs, out)
+                if unit:
+                    revised = cleaned.replace(fragment, revised)
                 if trace is not None:
                     trace["llm_status"] = "accepted" if revised != cleaned else "unchanged"
                 return revised, time.perf_counter()-t0, revised != cleaned
