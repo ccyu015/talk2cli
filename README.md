@@ -177,7 +177,7 @@ Released under the **MIT License** ([LICENSE](LICENSE)). Built on the following 
 - **Proofreading LLM**: [Qwen/Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) (Apache 2.0), GGUF by [unsloth/Qwen3.5-4B-GGUF](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF)
 - **Inference Engines**: [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (MIT), [CTranslate2](https://github.com/OpenNMT/CTranslate2) (MIT), [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT)
 
-The settings window follows the Windows app theme. In 辨識與學習, select up to 360 characters in the editor and click 預覽反白修正 with local AI proofreading enabled. Only the selection goes to local Qwen. Check the preview before applying it. Undo with Ctrl+Z or copy your edit before changing records. This action never updates the dictionary or another window.
+The settings window follows the Windows app theme. In 辨識與學習, AI 校對 checks the current editor for suggestions when nothing is selected. To preview a local correction, select up to 360 characters and click the same button. In selection mode only the selection goes to local Qwen. Recent records and differences update automatically. Use 手動修正 for manual pairs and 個人字典 for fixed replacements and clearing learned feedback. Check the preview before applying it. Undo with Ctrl+Z or copy your edit before changing records. This action never updates the dictionary or another window.
 
 With AI proofreading enabled, local pause cleanup runs even when no candidate needs model review. Selection previews use a context-based draft before local inference. Include relevant context when selecting ambiguous terms. Check numeric changes in the preview before accepting.
 

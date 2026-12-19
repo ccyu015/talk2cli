@@ -93,7 +93,7 @@ class Features(unittest.TestCase):
         self.assertTrue(_needs_llm_polish("我想確認這個程式是否完成"))
         self.assertEqual(clean_asr_rules("零一二三，零一二三，零一二三。"), "0123 0123 0123")
         self.assertEqual(clean_asr_rules("一、二、三、四。"), "1234")
-        self.assertEqual(clean_asr_rules("0987654321"*3), "0987654321"*3)
+        self.assertEqual(clean_asr_rules("8765432100"*3), "8765432100"*3)
         for text in ("成交價是 123.45 元", "版本一、二、三", "123.45", "一萬二千三百"):
             self.assertEqual(clean_asr_rules(text), text)
 
@@ -266,8 +266,6 @@ class Features(unittest.TestCase):
             self.assertFalse(path.exists())
             self.assertTrue(panel.mic_icon)
             next(w for w in descend(panel) if isinstance(w, tk.ttk.Button)
-                 and w["text"] == "比對修正").invoke()
-            next(w for w in descend(panel) if isinstance(w, tk.ttk.Button)
                  and w["text"] == "修正並加入熱詞").invoke()
             self.assertEqual(path.read_text("utf8"), "Codex\n")
             app._reviews = [("比較難電跟緊縮的營收", "比較南電跟景碩的營收", ())]
@@ -286,8 +284,10 @@ class Features(unittest.TestCase):
             self.assertEqual(path.read_text("utf8"), "Codex\n")
             phrase = "政策緊縮，比較南電跟緊縮的營收"
             app._reviews = [(phrase, phrase, ())]
-            next(w for w in descend(panel) if isinstance(w, tk.ttk.Button)
-                 and w["text"] == "更新紀錄").invoke()
+            panel.review_latest()
+            with patch("breeze_voice.preferences.messagebox.askyesno", return_value=True):
+                next(w for w in descend(panel) if isinstance(w, tk.ttk.Button)
+                     and w["text"] == "有新紀錄").invoke()
             next(w for w in descend(panel) if isinstance(w, tk.ttk.Button)
                  and w["text"] == "修正並加入熱詞").invoke()
             self.assertTrue(any("政策緊縮，比較南電跟景碩的營收" in w.get("1.0", "end")
@@ -296,7 +296,8 @@ class Features(unittest.TestCase):
             sample = "用 codecs 開發程式"
             app._reviews = [(sample, sample, ())]
             controls = {w["text"]:w for w in descend(panel) if isinstance(w, tk.ttk.Button)}
-            controls["更新紀錄"].invoke()
+            with patch("breeze_voice.preferences.messagebox.askyesno", return_value=True):
+                controls["有新紀錄"].invoke()
             self.assertIn("Codex", str(boxes[1]["values"]))
             controls["修正並複製"].invoke()
             app._copy_text.assert_called_once_with("用 Codex 開發程式")

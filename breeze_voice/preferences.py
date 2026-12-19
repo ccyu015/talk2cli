@@ -114,7 +114,7 @@ def show(root, app, keys, icon=None):
                     content() == baseline or ask("放棄未儲存的字典變更？") else None)
 
     heading = row(review)
-    ttk.Label(heading, text="最近辨識紀錄　·　反白下方文字，可用本機千問預覽修正。").pack(side="left")
+    ttk.Label(heading, text="最近辨識紀錄　·　AI 校對會分析全文，反白時只預覽選取範圍。").pack(side="left")
     selection_status = ttk.Label(heading)
     selection_status.pack(side="right")
     history = ttk.Combobox(row(review), state="readonly")
@@ -131,17 +131,41 @@ def show(root, app, keys, icon=None):
     actions = row(review)
     tips = tk.StringVar(window)
     ttk.Label(review, textvariable=tips).pack(anchor="w")
-    choices = ttk.Combobox(review, state="readonly")
+    controls = ttk.Frame(review)
+    choices = ttk.Combobox(controls, state="readonly")
     choices.pack(fill="x", pady=5)
-    fields = row(review)
+    fields = row(controls)
     src, dst = ttk.Entry(fields, width=24), ttk.Entry(fields, width=24)
     for widget in (ttk.Label(fields, text="原詞"), src, ttk.Label(fields, text="改成"), dst):
         widget.pack(side="left", padx=4)
-    pairs, entries = [], []
+    pairs, entries, offered = [], [], []
     raw = ""
+    active = -1
+    revision = 0
+    compared = ""
+    manual = False
+    selected_pair = ("", "")
+
+    def editing_terms():
+        return manual or (src.get(), dst.get()) != selected_pair
+
+    def manual_input():
+        nonlocal manual
+        if manual:
+            display(list(pairs))
+            return
+        manual = True
+        controls.pack(fill="x")
+        manual_button.configure(text="取消手動修正")
+        src.focus_set()
+        tips.set("輸入原詞和正詞。要跨情境替換，請至個人字典設定。")
 
     def select(event=None):
+        nonlocal selected_pair, manual
         index = choices.current()
+        manual = False
+        manual_button.configure(text="手動修正")
+        selected_pair = pairs[index] if index >= 0 else ("", "")
         for i, field in enumerate((src, dst)):
             field.delete(0, "end")
             if index >= 0:
@@ -150,47 +174,63 @@ def show(root, app, keys, icon=None):
     def display(items):
         _, blocked = corrections.learned_pairs(corrections.repeated_unit(raw) or raw, feedback)
         pairs[:] = [p for p in dict.fromkeys(items) if p not in blocked]
+        if pairs:
+            controls.pack(fill="x")
+        else:
+            controls.pack_forget()
         choices.set("")
-        known = confirmed_terms(edit.get("1.0", "end-1c")) if items else []
+        known = changes() if items else []
         choices["values"] = [("已校對  " if (a,b) in known else "待確認  ") +
                              f"{a}   →   {b}" for a, b in pairs]
         if pairs:
             choices.current(0)
         select()
-        tips.set("請檢查詞界，必要時補成完整詞。" if pairs else "沒有候選詞，可手動填寫或請本機千問分析。")
+        tips.set("請檢查詞界，必要時補成完整詞。" if pairs else "目前沒有建議，可直接編輯或按「AI 校對」。")
 
     def confirmed_terms(value):
         return classified_terms(raw, value)[0]
 
-    def compare():
+    def changes():
         value = edit.get("1.0", "end-1c")
         known = confirmed_terms(value)
-        remaining = [(a, b) for a, b in differences(raw, value)
-                     if not any(a in src and b in dst for src, dst in known)]
-        display(known + remaining)
-        if pairs:
-            tips.set("以下是校對前後的文字差異，可選取完整詞加入字典。")
+        if not raw or raw == value or max(len(raw), len(value)) > 2000:
+            return known
+        return known + [(a, b) for a, b in differences(raw, value)
+                        if not any(a in x and b in y for x, y in known)]
+
+    def dirty():
+        return editing_terms() or edit.get("1.0", "end-1c") != (entries[active][1] if active >= 0 else "")
 
     def load(event=None):
-        nonlocal raw
+        nonlocal raw, active, revision, compared
         ix = history.current()
+        if event and ix == active:
+            return
+        if event and dirty() and not ask("放棄編輯中的內容並切換紀錄？"):
+            history.current(active)
+            return
+        active = ix
+        revision += 1
         raw, output, suggested = entries[ix] if ix >= 0 else ("", "", ())
-        original.set("辨識原文  " + raw[:150] if raw else "可直接輸入或貼上文字。完成聽寫後按「更新紀錄」。")
+        original.set("辨識原文  " + raw[:150] if raw else "可直接輸入或貼上文字。新聽寫紀錄會自動顯示。")
         edit.delete("1.0", "end")
         edit.insert("1.0", output)
         edit.edit_reset()
-        known, pending = classified_terms(raw, output)
+        compared = output
+        known = changes()
         options = corrections.candidates(raw, app.hotwords.terms(), feedback)
-        display(list(suggested) + options + known)
+        offered[:] = list(suggested) + options
+        display(list(suggested) + known + options)
         count = sum(p not in known for p in pairs)
         if count:
             tips.set(f"待確認 {count} 筆，已校對 {len(known)} 筆。可直接修正並複製，不改字典。")
         elif known:
             tips.set(f"已校對 {len(known)} 個專有名詞，可直接加入熱詞。")
         elif raw:
-            tips.set("按「比對修正」看文字差異，或請本機千問找漏掉的錯字。")
+            tips.set("可以直接編輯文字，或按「AI 校對」找錯字。")
 
     def refresh():
+        latest.pack_forget()
         entries[:] = app._reviews
         history.set("")
         history["values"] = [f"{i+1}. {out[:60]}" for i, (_, out, _) in enumerate(entries)]
@@ -198,38 +238,65 @@ def show(root, app, keys, icon=None):
             history.current(0)
         load()
 
+    def check_latest():
+        if entries == app._reviews or latest.winfo_manager():
+            return
+        if (active > 0 or dirty() or edit.tag_ranges("sel")
+                or preview_button.instate(["disabled"]) or choices.current() > 0):
+            latest.pack(side="right")
+        else:
+            refresh()
+
     def review_latest():
         tabs.select(review)
-        if entries != app._reviews:
-            if edit.get("1.0", "end-1c") != (entries[history.current()][1] if entries else ""):
-                tips.set("有新紀錄。請先複製修正版，再按更新紀錄。")
-            else:
-                refresh()
+        check_latest()
+
+    def update():
+        nonlocal compared
+        check_latest()
+        value = edit.get("1.0", "end-1c")
+        if compared != value and not editing_terms() and not preview_button.instate(["disabled"]):
+            compared = value
+            changed = changes()
+            remaining = [p for p in offered if p[0] in value]
+            display(remaining + changed)
+        window.review_timer = window.after(750, update)
+
+    def switch_latest():
+        if not dirty() or ask("放棄編輯中的內容並開啟最新紀錄？"):
+            refresh()
 
     window.review_latest = review_latest
 
     def release_review(event):
         if event.widget == window:
+            window.after_cancel(window.review_timer)
             window.review_latest = None
 
     window.bind("<Destroy>", release_review, add="+")
 
     def analyze():
-        if not raw:
-            tips.set("請先完成一次語音輸入，再按「更新紀錄」。")
+        source = edit.get("1.0", "end-1c")
+        if not source.strip():
+            tips.set("請先輸入文字或完成一次聽寫。")
             return
-        if app.polisher.is_api_mode or not app.polisher.is_loaded:
-            tips.set("請切換至本機校對並從系統匣預熱模型，再按分析。")
+        if app.polisher.is_api_mode or not app.cfg.llm_polish_enabled:
+            tips.set("請切換至本機並啟用 AI 校對。")
             return
-        source = raw
+        if app.recorder.is_recording or app._busy_transcribing:
+            tips.set("請等錄音和辨識完成。")
+            return
+        ticket = revision
         results = queue.Queue()
         tips.set("本機分析中…")
-        analyze_button.state(["disabled"])
+        preview_button.state(["disabled"])
 
         def worker():
             started = time.monotonic()
             outcome = "failed"
             try:
+                if not app.polisher.is_loaded and not app.polisher.wait_until_ready(timeout=45):
+                    raise RuntimeError("模型未就緒")
                 suggestions = local_candidates(app.polisher, source, app.hotwords.build_initial_prompt(""))
                 outcome = str(len(suggestions))
                 results.put(suggestions)
@@ -241,46 +308,42 @@ def show(root, app, keys, icon=None):
                     app.polisher.device_info, time.monotonic() - started, outcome)
 
         def poll():
-            if results.empty():
-                window.after(120, poll)
+            if root.children.get("preferences") is not window:
                 return
-            analyze_button.state(["!disabled"])
+            if results.empty():
+                root.after(120, poll)
+                return
+            check_latest()
+            preview_button.state(["!disabled"])
             items = results.get()
-            if source == raw:
-                if items is None:
-                    tips.set("分析未完成，請確認本機千問已載入，或改用比對修正。")
-                else:
-                    known, pending = classified_terms(raw, edit.get("1.0", "end-1c"))
-                    items = [pair for pair in items if pair not in known]
-                    saved = list(entries[history.current()][2]) if history.current() >= 0 else []
-                    display(items + saved + corrections.candidates(raw, app.hotwords.terms(), feedback) + known)
-                    if not items and pending:
-                        tips.set("千問沒有新建議，保留依上下文找到的待確認詞。")
-                    elif not items and known:
-                        tips.set("沒有額外建議，以下列出已校對的專有名詞。")
-                    elif not items:
-                        tips.set("千問沒有新建議。按「比對修正」可查看文字差異。")
-                    else:
-                        tips.set(f"千問提出 {len(items)} 筆建議，請在下方選擇並確認。")
+            if ticket != revision or source != edit.get("1.0", "end-1c") or edit.tag_ranges("sel"):
+                tips.set("內容已變動，已取消這次建議。")
+            elif items is None:
+                tips.set("分析未完成，請確認本機千問可用。")
+            elif editing_terms():
+                tips.set("已保留編輯中的詞對，請完成後再校對。")
+            else:
+                offered[:] = list(dict.fromkeys(items + offered))
+                display([p for p in offered if p[0] in source] + changes())
+                tips.set("請核對下方建議。" if pairs else "千問沒有新建議。")
 
         threading.Thread(target=worker, daemon=True).start()
-        poll()
+        root.after(120, poll)
 
-    def learn(fixed):
+    def learn():
         a, b = src.get().strip(), dst.get().strip()
-        if not valid(b) or (fixed and (not valid(a) or len(a) < 2 or a == b)):
-            return alert("請確認正詞。固定替換的原詞至少兩字，且須與正詞不同。")
+        if not valid(b):
+            return alert("請確認正詞。")
         if baseline != content():
             return alert("請先儲存個人字典的編輯。")
-        line = f"{a}={b}" if fixed else b
+        line = b
         exists = word_key(line) in {word_key(s) for s in baseline.splitlines()}
-        if fixed and not ask(f"所有情境都會替換「{a}」為「{b}」，確定嗎？"):
-            return
         if exists or store(line + "\n" + baseline):
             value = edit.get("1.0", "end-1c")
             span = correction_span(value, a, b)
             if span:
                 edit.replace(f"1.0+{span[0]}c", f"1.0+{span[1]}c", b)
+            offered[:] = [p for p in offered if p != (a,b)]
             display([item for item in pairs if item != (a, b)])
             note = "已修正本段" if span else ("本段已含正詞" if b in value else "請手動確認本段位置")
             tips.set(("字典已有" if exists else "已加入字典") + f"「{line}」 · {note}")
@@ -301,6 +364,7 @@ def show(root, app, keys, icon=None):
         if accept:
             for start, end in reversed(where):
                 edit.replace(f"1.0+{start}c", f"1.0+{end}c", b)
+        offered[:] = [p for p in offered if p != (a,b)]
         display([p for p in pairs if p != (a,b)])
         if not accept:
             tips.set("已在本機記錄拒絕")
@@ -313,24 +377,19 @@ def show(root, app, keys, icon=None):
         if ask("清除所有本機語境確認及拒絕紀錄？個人熱詞會保留。"):
             try:
                 feedback.unlink(missing_ok=True)
-                tips.set("已清除語境紀錄")
+                status.set("已清除語境紀錄")
             except OSError:
                 alert("無法清除語境紀錄。")
 
     history.bind("<<ComboboxSelected>>", load)
     choices.bind("<<ComboboxSelected>>", select)
-    button(actions, "更新紀錄", refresh)
-    button(actions, "比對修正", compare)
-    analyze_button = ttk.Button(actions, text="請本機千問分析", command=analyze)
-    analyze_button.pack(side="left", padx=(0, 8))
+    latest = ttk.Button(actions, text="有新紀錄", command=switch_latest)
 
     def preview_selection():
         from .selection import suggest, LIMIT
-        try:
-            start, end = edit.index("sel.first"), edit.index("sel.last")
-        except tk.TclError:
-            tips.set("請先在編輯框中反白要修正的文字。")
-            return
+        if not edit.tag_ranges("sel"):
+            return analyze()
+        start, end = edit.index("sel.first"), edit.index("sel.last")
         chosen = edit.get(start, end)
         if not chosen.strip() or len(chosen) > LIMIT:
             tips.set(f"請選取 1 至 {LIMIT} 個字。")
@@ -342,7 +401,7 @@ def show(root, app, keys, icon=None):
             tips.set("請等錄音和辨識完成。")
             return
         snapshot = edit.get("1.0", "end-1c")
-        record = history.current(), raw
+        record = revision
         results = queue.Queue()
         tips.set("本機千問正在校對反白文字…")
         preview_button.state(["disabled"])
@@ -354,7 +413,7 @@ def show(root, app, keys, icon=None):
                 results.put((False, None))
 
         def unchanged():
-            return (window.winfo_exists() and record == (history.current(), raw)
+            return (window.winfo_exists() and record == revision
                     and tuple(map(str, edit.tag_ranges("sel"))) == (start, end)
                     and snapshot == edit.get("1.0", "end-1c"))
 
@@ -364,6 +423,7 @@ def show(root, app, keys, icon=None):
             if results.empty():
                 window.master.after(100, poll)
                 return
+            check_latest()
             preview_button.state(["!disabled"])
             ok, proposal = results.get()
             if not unchanged():
@@ -389,10 +449,12 @@ def show(root, app, keys, icon=None):
         threading.Thread(target=work, daemon=True, name="breeze-selected-text").start()
         window.master.after(100, poll)
 
-    preview_button = ttk.Button(actions, text="預覽反白修正", command=preview_selection)
+    preview_button = ttk.Button(actions, text="AI 校對", command=preview_selection)
     preview_button.pack(side="left", padx=(0,8))
     button(actions, "複製修正版", lambda: app._copy_text(edit.get("1.0", "end-1c")))
-    bar = row(review)
+    manual_button = ttk.Button(actions, text="手動修正", command=manual_input)
+    manual_button.pack(side="left")
+    bar = row(controls)
     def apply_once(copy=False):
         a, b = src.get().strip(), dst.get().strip()
         value = edit.get("1.0", "end-1c")
@@ -408,16 +470,16 @@ def show(root, app, keys, icon=None):
         else:
             tips.set("僅修改本段，未變更字典。完成後按「複製修正版」。")
 
-    button(bar, "修正並加入熱詞", lambda: learn(False))
     button(bar, "只改本段", apply_once)
     button(bar, "修正並複製", lambda: apply_once(True))
-    button(bar, "所有情境固定替換…", lambda: learn(True))
-    feedback_bar = row(review)
-    button(feedback_bar, "修正並記住語境", lambda: feedback_action(True))
-    button(feedback_bar, "拒絕建議", lambda: feedback_action(False))
-    button(feedback_bar, "清除語境紀錄", clear_feedback)
-    label(review, "熱詞提供辨識提示。固定替換不判斷上下文，可能誤改其他句子。")
+    button(bar, "修正並加入熱詞", learn)
+    button(bar, "修正並記住語境", lambda: feedback_action(True))
+    button(bar, "拒絕建議", lambda: feedback_action(False))
+    manage = row(words)
+    button(manage, "清除語境紀錄…", clear_feedback)
+    ttk.Label(manage, text="固定替換會套用到所有句子，請確認同音詞的其他用法。").pack(side="left")
     refresh()
+    update()
 
     label(prefs, "選擇後立即套用。錄音及辨識期間請稍候。")
     def apply(action):

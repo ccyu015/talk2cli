@@ -9,6 +9,9 @@ models/
 bin/
 
 # Local runtime state, logs & personal config
+.env
+.env.*
+!.env.example
 config.json
 hotwords.txt
 voice_input.log*

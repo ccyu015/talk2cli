@@ -40,9 +40,9 @@ class Review(unittest.TestCase):
                 self.assertEqual(c.apply_ids(phrase,[pair],"[1]"),phrase.replace(*pair))
 
     def test_unsafe_context(self):
-        for phrase in ["確認 codecs", "ARM Cortex 處理器開發", "拍攝 Python 教學影片",
+        for phrase in ["查閱 codecs", "ARM Cortex 處理器開發", "拍攝 Python 教學影片",
                        "先幫花園去蟲，晚上再整理字典重複的項目", "文件問答使用伺服器 rack",
-                       "確認 codecs，下午開發程式", "確認 codecs. 下午開發程式", "Python import codecs", "今天可以拍攝", "使用 R 語言做統計",
+                       "查閱 codecs，下午開發程式", "查閱 codecs. 下午開發程式", "Python import codecs", "今天可以拍攝", "使用 R 語言做統計",
                        "編解碼器 codecs 的程式碼", "票價千萬元，千萬不要開啟模型"]:
             self.assertFalse(self.options(phrase,["Codex","Python","RAG"]),phrase)
 
@@ -66,13 +66,13 @@ class Review(unittest.TestCase):
             call.assert_not_called()
 
     def test_only_manual_duplicate_correction(self):
-        text = "確認 codecs，確認 codecs。"
+        text = "查閱 codecs，查閱 codecs。"
         self.assertFalse(self.options(text))
         spans = c.manual_spans(text, "codecs", "Codex")
         for i,j in reversed(spans):
             text = text[:i]+"Codex"+text[j:]
-        self.assertEqual(text,"確認 Codex，確認 Codex。")
-        self.assertFalse(c.manual_spans("確認 codecs，匯出 codecs。","codecs","Codex"))
+        self.assertEqual(text,"查閱 Codex，查閱 Codex。")
+        self.assertFalse(c.manual_spans("查閱 codecs，匯出 codecs。","codecs","Codex"))
 
     def test_accepted_pairs_cannot_bypass_exclusions(self):
         for reference, pair, blocked in [
@@ -92,8 +92,8 @@ class Review(unittest.TestCase):
               patch.object(model,"wait_until_ready",return_value=True),
               patch("breeze_voice.text_polisher.open_without_redirect",
                     return_value=io.BytesIO(json.dumps(data).encode())) as call):
-            self.assertEqual(model.polish("重新執行 check GPT。重新執行 check GPT。")[0],
-                             "重新執行 ChatGPT。重新執行 ChatGPT。")
-            self.assertEqual(model.polish("可以拍攝，可以拍攝。")[0],"可以拍攝，可以拍攝。")
-            self.assertEqual(model.polish("確認 codecs，確認 codecs。")[0],"確認 codecs，確認 codecs。")
+            self.assertEqual(model.polish("測試開啟 check GPT。測試開啟 check GPT。")[0],
+                             "測試開啟 ChatGPT。測試開啟 ChatGPT。")
+            self.assertEqual(model.polish("週末拍攝，週末拍攝。")[0],"週末拍攝，週末拍攝。")
+            self.assertEqual(model.polish("查閱 codecs，查閱 codecs。")[0],"查閱 codecs，查閱 codecs。")
             call.assert_called_once()
