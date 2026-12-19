@@ -7,6 +7,8 @@ import tempfile
 import urllib.request
 from pathlib import Path
 
+from .endpoint import open_without_redirect, validate_endpoint
+
 
 def valid(term):
     return bool(re.fullmatch(r"[\w.+#-]{1,40}(?: [\w.+#-]+)*", term)) and (
@@ -44,9 +46,10 @@ def local_candidates(model, raw, vocabulary=""):
                    + json.dumps(options, ensure_ascii=False))
     body = dict(messages=[dict(role="system", content=prompt), dict(role="user", content=raw)],
                 temperature=0, max_tokens=120, stream=False)
-    request = urllib.request.Request(model.base_url + "/v1/chat/completions",
+    url = validate_endpoint(model.base_url, "/v1/chat/completions", "")
+    request = urllib.request.Request(url,
                                      json.dumps(body).encode(), {"Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=25) as response:
+    with open_without_redirect(request, timeout=25) as response:
         result = json.load(response)["choices"][0]["message"]["content"]
     result = re.sub(r"<think>.*?</think>", "", result, flags=re.S)
     data = json.loads(result[result.index("["):result.rindex("]")+1])

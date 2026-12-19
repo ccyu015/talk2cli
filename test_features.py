@@ -45,7 +45,7 @@ class Features(unittest.TestCase):
         model = SimpleNamespace(is_api_mode=False, is_loaded=True, base_url="http://127.0.0.1")
         answer = '[["南店","南電"],["不存在","無效"],["南店","a=b"]]'
         reply = {"choices": [{"message": {"content": answer}}]}
-        with patch("urllib.request.urlopen", return_value=io.BytesIO(json.dumps(reply).encode())) as call:
+        with patch("breeze_voice.learning.open_without_redirect", return_value=io.BytesIO(json.dumps(reply).encode())) as call:
             self.assertEqual(local_candidates(model, "今天南店"), [("南店", "南電")])
             model.is_api_mode = True
             with self.assertRaises(RuntimeError):
@@ -163,7 +163,7 @@ class Features(unittest.TestCase):
             trace = {}
             result = {"choices":[{"message":{"content":"這是一個科學功能"}}]}
             with patch.object(model, "wait_until_ready", return_value=True), patch(
-                    "urllib.request.urlopen", return_value=io.BytesIO(json.dumps(result).encode())):
+                    "breeze_voice.text_polisher.open_without_redirect", return_value=io.BytesIO(json.dumps(result).encode())):
                 final, _, used = model.polish("這是一個可選功能", trace=trace)
             self.assertTrue(used)
             log.write(True, trace, final_text=final)

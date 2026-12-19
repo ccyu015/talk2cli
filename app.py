@@ -30,7 +30,7 @@ from breeze_voice.asr_api import resolve_asr_api_key, transcribe_via_gemini, tra
 from breeze_voice.audio_recorder import InputDeviceInfo, OnDemandRecorder, list_input_devices, normalize_audio, save_wav_16k
 from breeze_voice.clipboard_paste import foreground_handle, paste_text_at_cursor, set_clipboard_text
 from breeze_voice.diagnostics import Diagnostics
-from breeze_voice import qwen_speech, pipeline
+from breeze_voice import qwen_speech, pipeline, temp_audio
 from breeze_voice.config import APP_DIR, CONFIG_PATH, HOTWORDS_PATH, LOG_PATH, AppConfig, load_config, save_config
 from breeze_voice.hotkey_listener import HOTKEY_PRESETS, GlobalHotkeyListener
 from breeze_voice.hotwords import HotwordsManager
@@ -122,7 +122,7 @@ def _release_instance_lock() -> None:
         pass
     if _INSTANCE_MUTEX_HANDLE and sys.platform == "win32":
         try:
-            ctypes.WinDLL("kernel32").CloseHandle(_INSTANCE_MUTEX_HANDLE)
+            ctypes.WinDLL("kernel32").CloseHandle(ctypes.c_void_p(_INSTANCE_MUTEX_HANDLE))
         except Exception:
             pass
         _INSTANCE_MUTEX_HANDLE = None
@@ -473,7 +473,8 @@ class VoiceInputApp:
         self._stop_event = threading.Event()
         self._tray: pystray.Icon | None = None
         self._temp_dir = Path(tempfile.gettempdir()) / "breeze_voice_input"
-        self._temp_dir.mkdir(parents=True, exist_ok=True)
+        self._capture_lock = threading.RLock()
+        temp_audio.prepare(self._temp_dir)
 
     # ---------- Audio cues ----------
     def _beep(self, freq: int, dur_ms: int) -> None:
@@ -490,6 +491,10 @@ class VoiceInputApp:
 
     # ---------- Toggle / Hold / Auto-Stop callbacks ----------
     def _on_hotkey_press(self) -> None:
+        with self._capture_lock:
+            self._start_or_toggle()
+
+    def _start_or_toggle(self) -> None:
         if self._busy_transcribing:
             return
 
@@ -558,9 +563,10 @@ class VoiceInputApp:
             time.sleep(0.04)
 
     def _on_recording_cancel(self) -> None:
-        if not self.recorder.is_recording:
-            return
-        self.recorder.stop()
+        with self._capture_lock:
+            if self._busy_transcribing or not self.recorder.is_recording:
+                return
+            self.recorder.stop()
         self._beep(360, 60)
         logger.info("Recording cancelled by user (Esc).")
         self.hud.show("🚫 已取消錄音", bg="#262638", accent="#95A5A6", auto_hide_ms=1100, waveform=False)
@@ -581,9 +587,12 @@ class VoiceInputApp:
         self._finish_recording(held_ms=held_ms, ignore_short_tap=True)
 
     def _finish_recording(self, held_ms: float = 9999.0, ignore_short_tap: bool = True) -> None:
-        if not self.recorder.is_recording:
-            return
+        with self._capture_lock:
+            if self._busy_transcribing or not self.recorder.is_recording:
+                return
+            self._finish_locked(held_ms, ignore_short_tap)
 
+    def _finish_locked(self, held_ms, ignore_short_tap):
         audio_16k, duration, rms = self.recorder.stop()
         self._beep(520, 55)
 
@@ -613,19 +622,27 @@ class VoiceInputApp:
         else:
             logger.info("Captured audio: dur=%.2fs, rms=%.5f, peak=%.5f", duration, rms, peak)
 
-        threading.Thread(
+        self._launch_processing(
             target=self._transcribe_and_paste,
             args=(audio_16k, duration, original, rms, peak, gain),
             name="breeze-transcribe",
-            daemon=True,
-        ).start()
+        )
+
+    def _launch_processing(self, target, name, args=()):
+        # Reserve the slot before thread handoff, including the mic test.
+        self._busy_transcribing = True
+        try:
+            threading.Thread(target=target, args=args, name=name, daemon=True).start()
+        except Exception:
+            self._busy_transcribing = False
+            raise
 
     def _transcribe_and_paste(self, audio_16k, duration: float, original, rms, peak, gain) -> None:
         self._busy_transcribing = True
         self._refresh_tray()
         trace = dict(rms=float(rms), peak=float(peak), gain=float(gain)) if self._log_this_clip else None
         stage = "audio"
-        wav_path = self._temp_dir / f"clip_{int(time.time() * 1000)}.wav"
+        wav_path = temp_audio.scratch_path(self._temp_dir)
 
         try:
             save_wav_16k(audio_16k, wav_path, sample_rate=self.cfg.target_sample_rate)
@@ -702,16 +719,14 @@ class VoiceInputApp:
             logger.error("Transcription failed: %s", type(exc).__name__)
             self.hud.show(f"⚠️ 辨識失敗：{exc}", bg="#3B1D1D", accent="#E67E22", auto_hide_ms=3000)
         finally:
-            if int(self.cfg.idle_unload_minutes or 0) == -1:
-                self.worker.unload_vram()
-                self.polisher.unload_vram()
-            self._busy_transcribing = False
+            temp_audio.discard(wav_path)
             try:
-                if wav_path.exists():
-                    wav_path.unlink()
-            except Exception:
-                pass
-            self._refresh_tray()
+                if int(self.cfg.idle_unload_minutes or 0) == -1:
+                    self.worker.unload_vram()
+                    self.polisher.unload_vram()
+            finally:
+                self._busy_transcribing = False
+                self._refresh_tray()
 
     # ---------- Mic quick test ----------
     def _test_microphone(self, icon=None, item=None) -> None:
@@ -732,16 +747,23 @@ class VoiceInputApp:
                     audio_16k, gain = normalize_audio(audio_16k)
                 else:
                     gain = 1.0
-                wav_path = self._temp_dir / "mic_test.wav"
+                wav_path = temp_audio.scratch_path(self._temp_dir)
                 try:
                     save_wav_16k(audio_16k, wav_path, sample_rate=self.cfg.target_sample_rate)
+                    trace = {}
                     result = pipeline.process(wav_path, self.cfg, self.worker, self.polisher, self.hotwords,
-                                              original=original, duration=duration)
+                                              trace, original=original, duration=duration)
                     text, elapsed, polish_s = result.text, result.recognition.seconds, result.polish_seconds
                 finally:
-                    wav_path.unlink(missing_ok=True)
+                    temp_audio.discard(wav_path)
 
                 msg = f"音量 RMS={rms:.4f} (增益 {gain:.1f}x)｜ASR {elapsed:.2f}s / LLM {polish_s:.2f}s\n辨識結果：{text or '（無語音）'}"
+                if "second_error" in trace:
+                    msg += "\n千問複核失敗"
+                elif "second_seconds" in trace:
+                    msg += f"\n千問複核 {trace['second_seconds']:.2f}s"
+                if result.hold:
+                    msg += "（待核對）"
                 logger.info("Mic test completed")
                 self.hud.show(f"🎙️ {text or '（無語音）'} (RMS {rms:.3f})", bg="#162920", accent="#2ECC71", auto_hide_ms=3500)
                 if self._tray:
@@ -753,7 +775,13 @@ class VoiceInputApp:
                 logger.error("Mic test failed")
                 self.hud.show(f"⚠️ 測試失敗：{exc}", bg="#3B1D1D", accent="#E67E22", auto_hide_ms=3000)
 
-        threading.Thread(target=_run_test, name="breeze-mic-test", daemon=True).start()
+            finally:
+                self._busy_transcribing = False
+                self._refresh_tray()
+
+        with self._capture_lock:
+            if not self._busy_transcribing and not self.recorder.is_recording:
+                self._launch_processing(_run_test, "breeze-mic-test")
 
     # ---------- Idle VRAM watcher ----------
     def _idle_watcher_loop(self) -> None:
@@ -911,6 +939,15 @@ class VoiceInputApp:
             self._refresh_tray()
         return _handler
 
+    def _guard_backend(self, callback):
+        def guarded(icon=None, item=None):
+            with self._capture_lock:
+                if self._busy_transcribing or self.recorder.is_recording:
+                    self.hud.show("請等錄音與辨識完成再切換", auto_hide_ms=1800)
+                    return
+                return callback(icon, item)
+        return guarded
+
     def _select_asr_backend(self, backend: str, label: str):
         def _handler(icon=None, item=None) -> None:
             if self._busy_transcribing or self.recorder.is_recording or self.worker.state == "loading":
@@ -926,7 +963,7 @@ class VoiceInputApp:
             else:
                 self.hud.show(f"🎙️ 語音辨識切換為 {label}", bg="#1E1E2E", accent="#3498DB", auto_hide_ms=1800)
             self._refresh_tray()
-        return _handler
+        return self._guard_backend(_handler)
 
     def _select_llm_backend(self, backend: str, label: str):
         def _handler(icon=None, item=None) -> None:
@@ -940,7 +977,7 @@ class VoiceInputApp:
                     self.polisher.start_async()
                 self.hud.show(f"🧠 已切換為 {label}", bg="#1E1E2E", accent="#9B59B6", auto_hide_ms=1800)
             self._refresh_tray()
-        return _handler
+        return self._guard_backend(_handler)
 
     def _set_idle_unload(self, minutes: int):
         def _handler(icon=None, item=None) -> None:
@@ -970,6 +1007,8 @@ class VoiceInputApp:
                         self.polisher.start_async()
                     self.hud.show("✨ 已開啟 AI 校對", bg="#1E1E2E", accent="#9B59B6", auto_hide_ms=1800)
             self._refresh_tray()
+        if field in ("full_rewrite", "llm_polish_enabled", "second_pass", "qwen_asr_hotwords"):
+            return self._guard_backend(_handler)
         return _handler
 
     def _open_file(self, path: Path):
@@ -1305,9 +1344,15 @@ def main() -> int:
     # Enforce single running instance via Win32 named mutex
     if sys.platform == "win32":
         kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CreateMutexW.argtypes = (ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p)
+        kernel32.CreateMutexW.restype = ctypes.c_void_p
+        kernel32.CloseHandle.argtypes = (ctypes.c_void_p,)
         deadline = time.monotonic() + (5.0 if wait_restart else 0.0)
         while True:
             handle = kernel32.CreateMutexW(None, False, "Local\\BreezeVoiceInput_SingleInstance")
+            if not handle:
+                logger.error("Cannot acquire single-instance mutex; skipping startup and cleanup")
+                return 1
             if ctypes.get_last_error() != 183:  # Not ERROR_ALREADY_EXISTS
                 _INSTANCE_MUTEX_HANDLE = handle
                 break

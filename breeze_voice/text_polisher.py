@@ -14,9 +14,10 @@ import sys
 import threading
 import time
 import urllib.error
-import urllib.parse
 import urllib.request
 from pathlib import Path
+
+from .endpoint import endpoint_hostname, open_without_redirect, validate_endpoint
 
 logger = logging.getLogger("breeze.polisher")
 
@@ -246,7 +247,7 @@ class LocalLLMPolisher:
             return explicit_env
 
         base_url = str(getattr(self.cfg, "llm_api_base_url", "") or "").strip()
-        host = (urllib.parse.urlparse(base_url).hostname or "").lower()
+        host = endpoint_hostname(base_url)
         if host == "generativelanguage.googleapis.com":
             for env_name in ("GEMINI_API_KEY", "GOOGLE_API_KEY"):
                 val = os.environ.get(env_name, "").strip()
@@ -377,7 +378,7 @@ class LocalLLMPolisher:
                 logger.warning("llama-server (ngl=%d) failed: %s", gpu_layers, self._last_error)
                 return False
             try:
-                with urllib.request.urlopen(health_url, timeout=1.0) as resp:
+                with open_without_redirect(urllib.request.Request(health_url), timeout=1.0) as resp:
                     if resp.status == 200:
                         load_s = time.perf_counter() - t0
                         self._device_info = "CUDA" if gpu_layers > 0 else "CPU"
@@ -508,14 +509,11 @@ class LocalLLMPolisher:
             api_key = self._resolve_api_key()
             base_url = str(getattr(self.cfg, "llm_api_base_url", "") or "").strip().rstrip("/")
             model_name = str(getattr(self.cfg, "llm_api_model", "gemini-2.5-flash-lite") or "gemini-2.5-flash-lite").strip()
-            if not base_url:
-                logger.warning("API mode enabled but llm_api_base_url is empty; returning rule-cleaned text.")
+            try:
+                endpoint = validate_endpoint(base_url, "/chat/completions", api_key)
+            except ValueError:
+                logger.warning("Invalid LLM API endpoint or key; returning rule-cleaned text.")
                 return cleaned, 0.0, False
-            is_localhost = "127.0.0.1" in base_url or "localhost" in base_url
-            if not api_key and not is_localhost:
-                logger.warning("API mode enabled but no API key found (config llm_api_key or env GEMINI_API_KEY/OPENAI_API_KEY).")
-                return cleaned, 0.0, False
-            endpoint = base_url if base_url.endswith("/chat/completions") else f"{base_url}/chat/completions"
             payload_obj = {
                 "model": model_name,
                 "messages": messages,
@@ -545,7 +543,7 @@ class LocalLLMPolisher:
         body = json.dumps(payload_obj, ensure_ascii=False).encode("utf-8")
         req = urllib.request.Request(endpoint, data=body, headers=headers, method="POST")
         try:
-            with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            with open_without_redirect(req, timeout=timeout_s) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
             out = str(data["choices"][0]["message"]["content"]).strip()
             # Safety net: strip any stray <think>...</think> tags if template emitted them

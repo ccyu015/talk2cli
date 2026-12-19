@@ -73,6 +73,9 @@ After setup, run `.\.venv\Scripts\python.exe scripts\install_qwen_asr.py` in the
 
 ## 2. Usage
 
+Alpha.2 blocks backend changes during active capture, mic tests and transcription. Restarting cleans leftover app-named scratch WAVs in the dedicated temporary directory. Opt-in diagnostics have a separate retention policy. Remote API endpoints require HTTPS and a key. Use direct URLs without redirects, embedded credentials, query strings or fragments. Plain HTTP is limited to loopback. When optional verification fails, suspicious results with protected numbers, negations or trading terms are held for review. Replay gate counts measure decisions before paste, and exclude unscored recordings.
+
+
 Update requirements.txt dependencies in the project virtual environment before restarting. By default the model selects validated edits only. Enable full rewriting separately for filler removal. Local Breeze users with Qwen3-ASR installed can enable optional verification. Check tray history when conflicting results prevent paste. If verification fails the primary result may still be used.
 
 Explicit feedback saves term pairs, topic categories and counts in .private/feedback.json until cleared in the review window. Clearing diagnostics leaves this data and private replay manifests intact. Cloud ASR receives audio when selected. Cloud proofreading can receive text and proposed corrections. Manual copies may enter Windows clipboard history.

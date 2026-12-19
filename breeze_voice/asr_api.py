@@ -13,20 +13,15 @@ import base64
 import json
 import logging
 import os
+import re
 import time
-import urllib.parse
 import urllib.request
 import uuid
 from pathlib import Path
 
+from .endpoint import endpoint_hostname, open_without_redirect, validate_endpoint
+
 logger = logging.getLogger("breeze.asr_api")
-
-
-def _hostname(url: str) -> str:
-    try:
-        return (urllib.parse.urlparse(url).hostname or "").lower()
-    except Exception:
-        return ""
 
 
 def resolve_asr_api_key(cfg) -> str:
@@ -44,13 +39,13 @@ def resolve_asr_api_key(cfg) -> str:
             val = os.environ.get(env_name, "").strip()
             if val:
                 return val
-        llm_host = _hostname(str(getattr(cfg, "llm_api_base_url", "") or ""))
+        llm_host = endpoint_hostname(str(getattr(cfg, "llm_api_base_url", "") or ""))
         llm_key = str(getattr(cfg, "llm_api_key", "") or "").strip()
         if llm_key and llm_host == "generativelanguage.googleapis.com":
             return llm_key
         return ""
 
-    host = _hostname(str(getattr(cfg, "asr_api_base_url", "") or ""))
+    host = endpoint_hostname(str(getattr(cfg, "asr_api_base_url", "") or ""))
     if host == "api.groq.com":
         return os.environ.get("GROQ_API_KEY", "").strip()
     if host == "api.openai.com":
@@ -93,14 +88,8 @@ def transcribe_via_openai_compatible(
     timeout_s: float = 30.0,
 ) -> tuple[str, float]:
     """POST audio WAV to an OpenAI-compatible `/audio/transcriptions` endpoint (Groq/OpenAI/etc.)."""
-    base = base_url.strip().rstrip("/")
-    if not base:
-        raise RuntimeError("未設定 asr_api_base_url。")
-    is_localhost = "127.0.0.1" in base or "localhost" in base
-    if not api_key and not is_localhost:
-        raise RuntimeError("缺少語音辨識 API Key（請設定 config.json 的 asr_api_key 或環境變數 BREEZE_ASR_API_KEY / GROQ_API_KEY / OPENAI_API_KEY）。")
-
-    endpoint = base if base.endswith("/audio/transcriptions") else f"{base}/audio/transcriptions"
+    endpoint = validate_endpoint(base_url, "/audio/transcriptions", api_key)
+    api_key = api_key.strip()
     fields = {
         "model": model.strip() or "whisper-large-v3-turbo",
         "response_format": "json",
@@ -122,7 +111,7 @@ def transcribe_via_openai_compatible(
 
     t0 = time.perf_counter()
     req = urllib.request.Request(endpoint, data=body, headers=headers, method="POST")
-    with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+    with open_without_redirect(req, timeout=timeout_s) as resp:
         data = json.loads(resp.read().decode("utf-8"))
     elapsed = time.perf_counter() - t0
     text = str(data.get("text", "")).strip()
@@ -137,11 +126,15 @@ def transcribe_via_gemini(
     timeout_s: float = 30.0,
 ) -> tuple[str, float]:
     """Send inline WAV audio to Google Gemini `generateContent` REST API."""
-    if not api_key:
-        raise RuntimeError("缺少 Gemini API Key（請設定 config.json 的 asr_api_key 或環境變數 GEMINI_API_KEY）。")
-
     model_id = (model.strip() or "gemini-2.5-flash-lite").removeprefix("models/")
-    endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent"
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", model_id):
+        raise ValueError("Gemini 模型名稱格式不正確。")
+    endpoint = validate_endpoint(
+        f"https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent",
+        ":generateContent",
+        api_key,
+    )
+    api_key = api_key.strip()
 
     instruction = (
         "請將這段語音精確逐字轉錄為台灣繁體中文（完整保留原本夾雜的英文單字與專有名詞）。"
@@ -173,7 +166,7 @@ def transcribe_via_gemini(
 
     t0 = time.perf_counter()
     req = urllib.request.Request(endpoint, data=body, headers=headers, method="POST")
-    with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+    with open_without_redirect(req, timeout=timeout_s) as resp:
         data = json.loads(resp.read().decode("utf-8"))
     elapsed = time.perf_counter() - t0
 

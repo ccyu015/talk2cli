@@ -1,6 +1,7 @@
 """Common path for interactive dictation, mic checks and offline replay."""
 from dataclasses import dataclass
 import re
+import unicodedata
 
 
 @dataclass(frozen=True)
@@ -20,11 +21,30 @@ class Result:
     hold: bool = False
 
 
+_NUMBER = r"[\d零〇一二三四五六七八九十百千萬万億亿兆兩两]+"
+_PROTECTED = re.compile(
+    rf"百分點|百分比|(?:百分之|千分之|萬分之|万分之)?(?:[+\-±正負负]\s*)?"
+    rf"(?:{_NUMBER}(?:\s*[.,:/點点]\s*{_NUMBER})*|\.\s*{_NUMBER})"
+    r"(?:\s*(?:%|‰|‱|趴|百分點|百分比|美元|元|股|張|张|手|倍|(?:percent|bps?)(?![a-z])))?"
+    r"|百分之|千分之|萬分之|万分之|[%‰‱$€£¥<>=≤≥≠]|[+±負负正-](?=\s*[$€£¥])"
+    r"|不要|不用|不得|禁止|避免|取消|拒絕|拒绝|不|沒|没|無|无|未|別|别|勿|非|否"
+    r"|買進|買入|買回|賣出|賣掉|卖出|買|买|賣|卖|做多|做空|加碼|減碼|漲|跌|獲利|虧損"
+    r"|增加|減少|上升|下降|正號|負號|正數|負數"
+    r"|(?<![a-z])(?:never|no|not|without|cannot|buy|buys|buying|bought|sell|sells|selling|sold|"
+    r"plus|minus|positive|negative)(?![a-z])|n't"
+)
+
+
+def protected_tokens(text):
+    normalized = unicodedata.normalize("NFKC", text).casefold().replace("−", "-").replace("’", "'")
+    return [re.sub(r"\s+", "", token) for token in _PROTECTED.findall(normalized)]
+
+
 def safe_change(source, target):
-    protected = r"\d+(?:[.,:/]\d+)*|[零〇一二三四五六七八九十百千萬億兩]+|不要|不用|不得|禁止|不|沒|無|未|別|勿|非|never\b|\bno\b|\bnot\b|n't"
-    def tokens(s):
-        return re.findall(protected, s.casefold())
-    return bool(target.strip()) and tokens(source) == tokens(target) and len(target) >= len(source)*0.7
+    if digits(source) and digits(source) == digits(target):
+        return True
+    return (bool(target.strip()) and protected_tokens(source) == protected_tokens(target)
+            and len(target) >= len(source)*0.7)
 
 
 def invalid(text):
@@ -49,13 +69,15 @@ def suspicious(result, duration):
 def verify(worker, original, path):
     if original is None:
         return worker.recognize(path, verify=True)
-    from tempfile import TemporaryDirectory
-    from pathlib import Path
     from .audio_recorder import save_wav_16k
-    with TemporaryDirectory() as tmp:
-        raw = Path(tmp)/"raw.wav"
-        save_wav_16k(original,raw)
+    from .temp_audio import scratch_path, discard
+    # With pre-gain audio, path is the caller's scratch WAV (app or replay).
+    raw = scratch_path(path.parent)
+    try:
+        save_wav_16k(original, raw)
         return worker.recognize(raw, verify=True)
+    finally:
+        discard(raw)
 
 
 def process(path, cfg, worker, polisher, words, trace=None, *, original=None, duration=0):
@@ -63,16 +85,22 @@ def process(path, cfg, worker, polisher, words, trace=None, *, original=None, du
     if trace is not None:
         trace.update(raw_text=result.text, segments=result.segments)
     alternative = ""
+    second_failed = False
     if cfg.second_pass and result.backend == "local" and suspicious(result,duration):
         try:
             second = verify(worker,original,path)
             if trace is not None:
                 trace.update(second_seconds=second.seconds, second_text=second.text)
-            if not invalid(second.text):
+            if invalid(second.text):
+                second_failed = True
+                if trace is not None:
+                    trace.update(second_error="InvalidText")
+            else:
                 a, b = result.text, second.text
                 if a != b and not (digits(a) and digits(a) == digits(b)):
                     alternative = b
         except Exception as exc:
+            second_failed = True
             if trace is not None:
                 trace.update(second_error=type(exc).__name__)
     if invalid(result.text):
@@ -83,4 +111,5 @@ def process(path, cfg, worker, polisher, words, trace=None, *, original=None, du
     hold = bool(alternative and (digits(result.text) or digits(alternative)
                 or not safe_change(result.text, alternative)
                 or not safe_change(alternative, result.text)))
+    hold = hold or (second_failed and bool(protected_tokens(result.text)))
     return Result(result, text, seconds, alternative, hold)
