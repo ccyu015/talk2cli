@@ -85,6 +85,41 @@ class Features(unittest.TestCase):
             self.assertEqual(path.read_text("utf8"), expected)
             self.assertEqual(save_words(path, expected, expected), (expected, 0))
 
+    def test_repeated_dictation(self):
+        from breeze_voice.text_polisher import _needs_llm_polish, clean_asr_rules
+        for text in ("好 OK 好 ok", "測試一下 GPU，測試一下 GPU。",
+                     "123456789 123456789 123456789", "不要 GitHub。不要 GitHub。"):
+            self.assertFalse(_needs_llm_polish(clean_asr_rules(text)))
+        self.assertTrue(_needs_llm_polish("我想確認這個程式是否完成"))
+        self.assertEqual(clean_asr_rules("零一二三，零一二三，零一二三。"), "0123 0123 0123")
+        self.assertEqual(clean_asr_rules("一、二、三、四。"), "1234")
+        self.assertEqual(clean_asr_rules("0987654321"*3), "0987654321"*3)
+        for text in ("成交價是 123.45 元", "版本一、二、三", "123.45", "一萬二千三百"):
+            self.assertEqual(clean_asr_rules(text), text)
+
+    def test_qwen_audio_chunks(self):
+        import wave
+        import numpy as np
+        from breeze_voice.qwen_speech import QwenSpeech
+        model = QwenSpeech.__new__(QwenSpeech)
+        model.convert = lambda text: text
+        model.model = Mock()
+        stream = model.model.create_stream.return_value
+        stream.result.text = "中文"
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "clip.wav"
+            with wave.open(str(path), "wb") as wav:
+                wav.setparams((1, 2, 16000, 0, "NONE", "none"))
+                wav.writeframes(np.zeros(16000 * 55, dtype="<i2").tobytes())
+            self.assertEqual(model.transcribe(path), "中文中文中文")
+            self.assertEqual(sum(len(call.args[1]) for call in stream.accept_waveform.call_args_list), 55*16000)
+
+    def test_asr_terms(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "terms"
+            path.write_text("南店=南電\n南電\nPython\n# 註解", encoding="utf8")
+            self.assertEqual(HotwordsManager(path).asr_terms(), "南電,Python")
+
     def test_dictionary(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "words"

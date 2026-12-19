@@ -67,6 +67,8 @@ def main() -> int:
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--compute-type", default="int8_float16")
     parser.add_argument("--cpu-fallback", action="store_true")
+    parser.add_argument("--qwen-hotwords", action="store_true")
+    parser.add_argument("--qwen", action="store_true")
     args = parser.parse_args()
 
     # Force UTF-8 on Windows pipes
@@ -75,16 +77,27 @@ def main() -> int:
     if hasattr(_PROTOCOL_OUT, "reconfigure"):
         _PROTOCOL_OUT.reconfigure(encoding="utf-8")
 
-    dll_dirs = setup_cuda_dlls()
+    dll_dirs = [] if args.qwen else setup_cuda_dlls()
     sys.stderr.write(f"[asr_worker] PID={os.getpid()} DLL dirs={dll_dirs}\n")
     sys.stderr.flush()
 
     opencc_converter = None
 
     try:
-        model, actual_device, actual_compute, load_s = _load_model(
-            args.model_path, args.device, args.compute_type, args.cpu_fallback
-        )
+        if args.qwen:
+            from breeze_voice.qwen_speech import QwenSpeech
+            from breeze_voice.config import HOTWORDS_PATH
+            from breeze_voice.hotwords import HotwordsManager
+            started = time.monotonic()
+            vocabulary = HotwordsManager(HOTWORDS_PATH)
+            current = vocabulary.asr_terms() if args.qwen_hotwords else ""
+            model = QwenSpeech(Path(args.model_path), current)
+            actual_device, actual_compute = "cpu", "Qwen3-ASR int8"
+            load_s = time.monotonic() - started
+        else:
+            model, actual_device, actual_compute, load_s = _load_model(
+                args.model_path, args.device, args.compute_type, args.cpu_fallback
+            )
         _emit(
             {
                 "event": "ready",
@@ -131,6 +144,16 @@ def main() -> int:
             try:
                 if not wav_path or not Path(wav_path).exists():
                     raise FileNotFoundError(f"WAV file not found: {wav_path}")
+
+                if args.qwen:
+                    updated = vocabulary.asr_terms() if args.qwen_hotwords else ""
+                    if current != updated:
+                        model = QwenSpeech(Path(args.model_path), updated)
+                        current = updated
+                    result = model.transcribe(wav_path)
+                    _emit(dict(event="result", id=req_id, text=result,
+                               elapsed=round(time.perf_counter()-t0, 3)))
+                    continue
 
                 segments, info = model.transcribe(
                     wav_path,

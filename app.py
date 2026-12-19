@@ -30,6 +30,7 @@ from breeze_voice.asr_api import resolve_asr_api_key, transcribe_via_gemini, tra
 from breeze_voice.audio_recorder import InputDeviceInfo, OnDemandRecorder, list_input_devices, normalize_audio, save_wav_16k
 from breeze_voice.clipboard_paste import foreground_handle, paste_text_at_cursor, set_clipboard_text
 from breeze_voice.diagnostics import Diagnostics
+from breeze_voice import qwen_speech
 from breeze_voice.config import APP_DIR, CONFIG_PATH, HOTWORDS_PATH, LOG_PATH, AppConfig, load_config, save_config
 from breeze_voice.hotkey_listener import HOTKEY_PRESETS, GlobalHotkeyListener
 from breeze_voice.hotwords import HotwordsManager
@@ -225,8 +226,14 @@ class ASRWorkerManager:
         threading.Thread(target=self._spawn_worker, name="breeze-asr-loader", daemon=True).start()
 
     def _spawn_worker(self) -> None:
-        model_path = Path(self.cfg.model_path)
-        if not (model_path / "model.bin").exists():
+        use_qwen = self.backend == "qwen_asr"
+        model_path = qwen_speech.DIRECTORY if use_qwen else Path(self.cfg.model_path)
+        if use_qwen and not qwen_speech.available():
+            self._last_error = "請先執行 scripts/install_qwen_asr.py"
+            self._set_state("error")
+            self._ready_event.set()
+            return
+        if not use_qwen and not (model_path / "model.bin").exists():
             self._last_error = f"找不到模型檔案：{model_path / 'model.bin'}"
             logger.error(self._last_error)
             self._set_state("error")
@@ -244,6 +251,10 @@ class ASRWorkerManager:
             "--compute-type",
             self.cfg.compute_type,
         ]
+        if use_qwen:
+            cmd.append("--qwen")
+            if self.cfg.qwen_asr_hotwords:
+                cmd.append("--qwen-hotwords")
         if self.cfg.cpu_fallback:
             cmd.append("--cpu-fallback")
 
@@ -588,7 +599,7 @@ class VoiceInputApp:
 
         original = audio_16k.copy() if self._audio_this_clip else None
         gain = 1.0
-        if self.cfg.auto_gain:
+        if self.cfg.auto_gain and self.worker.backend != "qwen_asr":
             audio_16k, gain = normalize_audio(audio_16k)
             logger.info("Captured audio: dur=%.2fs, rms=%.5f, peak=%.5f, auto_gain=%.1fx", duration, rms, peak, gain)
         else:
@@ -612,6 +623,8 @@ class VoiceInputApp:
             save_wav_16k(audio_16k, wav_path, sample_rate=self.cfg.target_sample_rate)
             if self.worker.is_api_mode:
                 self.hud.show(f"☁️ {self.worker.device_info} 語音辨識中...", bg="#1E1E2E", accent="#3498DB")
+            elif self.worker.backend == "qwen_asr":
+                self.hud.show("Qwen3-ASR 辨識中…", bg="#1E1E2E", accent="#F1C40F")
             elif not self.worker.is_loaded:
                 self.hud.show("⏳ 正在載入 Breeze-ASR-25 到 GPU...", bg="#1E1E2E", accent="#F1C40F")
             else:
@@ -700,7 +713,7 @@ class VoiceInputApp:
                 audio_16k, duration, rms = self.recorder.stop()
                 self._beep(520, 70)
 
-                if self.cfg.auto_gain:
+                if self.cfg.auto_gain and self.worker.backend != "qwen_asr":
                     audio_16k, gain = normalize_audio(audio_16k)
                 else:
                     gain = 1.0
@@ -845,7 +858,7 @@ class VoiceInputApp:
             if self.worker.is_api_mode and (not self.cfg.llm_polish_enabled or self.polisher.is_api_mode):
                 self.hud.show("☁️ 目前為雲端 API 模式（0 MB VRAM）", bg="#1E1E2E", accent="#3498DB", auto_hide_ms=1800)
                 return
-            self.hud.show("🚀 正在載入本機模型到 GPU...", bg="#1E1E2E", accent="#F1C40F", auto_hide_ms=2500)
+            self.hud.show("🚀 正在載入本機模型...", bg="#1E1E2E", accent="#F1C40F", auto_hide_ms=2500)
             self.worker.start_async()
             if self.cfg.llm_polish_enabled:
                 self.polisher.start_async()
@@ -888,10 +901,15 @@ class VoiceInputApp:
 
     def _select_asr_backend(self, backend: str, label: str):
         def _handler(icon=None, item=None) -> None:
+            if self._busy_transcribing or self.recorder.is_recording or self.worker.state == "loading":
+                self.hud.show("請等錄音、辨識或載入完成再切換", auto_hide_ms=1800)
+                return
+            if self.worker.backend == backend:
+                return
+            self.worker.unload_vram()
             self.cfg.asr_backend = backend
             save_config(self.cfg)
             if backend in ("openai_compatible", "gemini"):
-                self.worker.unload_vram()
                 self.hud.show(f"🎙️ 語音辨識切換為 {label}（已釋放本機 ASR VRAM）", bg="#1E1E2E", accent="#3498DB", auto_hide_ms=2000)
             else:
                 self.hud.show(f"🎙️ 語音辨識切換為 {label}", bg="#1E1E2E", accent="#3498DB", auto_hide_ms=1800)
@@ -921,6 +939,11 @@ class VoiceInputApp:
 
     def _toggle_bool_setting(self, field: str):
         def _handler(icon=None, item=None) -> None:
+            if field == "qwen_asr_hotwords":
+                if self._busy_transcribing or self.recorder.is_recording or self.worker.state == "loading":
+                    self.hud.show("請稍後再切換熱詞", auto_hide_ms=1600)
+                    return
+                self.worker.unload_vram()
             new_val = not bool(getattr(self.cfg, field))
             setattr(self.cfg, field, new_val)
             save_config(self.cfg)
@@ -1078,8 +1101,10 @@ class VoiceInputApp:
             ("openai_compatible", "OpenAI / Groq Whisper API（0 MB VRAM）"),
             ("gemini", "Google Gemini 語音 API（0 MB VRAM）"),
         ]
+        if qwen_speech.available():
+            asr_backends.insert(1, ("qwen_asr", "本機 Qwen3-ASR 0.6B（CPU，實驗版）"))
         cur_asr = (self.cfg.asr_backend or "local").lower()
-        asr_short = {"local": "本機 Breeze-ASR-25", "openai_compatible": "Whisper API", "gemini": "Gemini API"}.get(cur_asr, cur_asr)
+        asr_short = {"qwen_asr": "本機 Qwen3-ASR", "local": "本機 Breeze-ASR-25", "openai_compatible": "Whisper API", "gemini": "Gemini API"}.get(cur_asr, cur_asr)
         asr_backend_items = [
             MenuItem(
                 label,
@@ -1131,7 +1156,7 @@ class VoiceInputApp:
             else (
                 "☁️ 雲端模式（目前 0 MB VRAM）"
                 if (self.worker.is_api_mode and (not self.cfg.llm_polish_enabled or self.polisher.is_api_mode))
-                else "🚀 載入本機模型到 GPU（預熱）"
+                else "🚀 載入本機模型（預熱）"
             )
         )
 
@@ -1159,6 +1184,12 @@ class VoiceInputApp:
         model_menu = Menu(
             MenuItem(f"🗣️ 語音辨識後端（{asr_short}）", Menu(*asr_backend_items)),
             MenuItem(
+                "Qwen3-ASR 使用個人熱詞",
+                self._toggle_bool_setting("qwen_asr_hotwords"),
+                checked=lambda item: self.cfg.qwen_asr_hotwords,
+                visible=lambda item: self.worker.backend == "qwen_asr",
+            ),
+            MenuItem(
                 "✨ 啟用 AI 校對／去贅詞",
                 self._toggle_bool_setting("llm_polish_enabled"),
                 checked=lambda item: self.cfg.llm_polish_enabled,
@@ -1167,7 +1198,7 @@ class VoiceInputApp:
             Menu.SEPARATOR,
             MenuItem("⏱️ 閒置自動釋放 VRAM", Menu(*idle_items)),
             MenuItem(
-                "⚡ 啟動時預載模型到 GPU",
+                "⚡ 啟動時預載本機模型",
                 self._toggle_bool_setting("preload_on_startup"),
                 checked=lambda item: self.cfg.preload_on_startup,
             ),

@@ -66,6 +66,10 @@ class HotwordsManager:
         except Exception as exc:
             logger.warning("Failed to load hotwords from %s: %s", self.path, exc)
 
+    def asr_terms(self):
+        self._reload_if_changed()
+        return ",".join(t.replace(",", " ") for t in self._terms[:35])[:300]
+
     def build_initial_prompt(self, base_prompt: str, max_terms: int = 35) -> str:
         """Append hotword terms to the ASR initial_prompt (kept concise for Whisper's 224-token budget)."""
         self._reload_if_changed()

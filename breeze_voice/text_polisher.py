@@ -175,11 +175,13 @@ def clean_asr_rules(
     if not text:
         return ""
     s = text.strip()
-    # Dictated digit runs only. Leave quantities, idioms and mixed sentences alone.
-    if re.fullmatch(r"[〇零一二三四五六七八九0-9 ]+", s):
-        digits = s.replace(" ", "")
-        if len(digits) >= 4 and re.search(r"[〇零一二三四五六七八九]", digits):
-            s = digits.translate(str.maketrans("〇零一二三四五六七八九", "00123456789"))
+    # Normalize only unambiguous individual digits; preserve group boundaries.
+    if re.fullmatch(r"[〇零一二三四五六七八九0-9 、，。]+", s):
+        groups = re.split(r"[，。]+", s.rstrip("。"))
+        compact = [re.sub(r"[ 、]", "", group) for group in groups]
+        if all(len(group) >= 3 for group in compact) and sum(map(len, compact)) >= 4:
+            if any(ch in s for ch in "〇零一二三四五六七八九"):
+                s = " ".join(compact).translate(str.maketrans("〇零一二三四五六七八九", "00123456789"))
     # 1. Collapse spaced single digits (and preserve repeating groups like 123 123 123)
     s = _SPACED_DIGITS_PATTERN.sub(_format_spaced_digits, s)
     # 2. Fix common technical acronyms
@@ -200,6 +202,12 @@ def clean_asr_rules(
 def _needs_llm_polish(text: str) -> bool:
     """Skip LLM for trivial pure-number / 1-2 char inputs where rules are already exact."""
     if not text:
+        return False
+    # LLM cleanup can silently drop deliberate repeated utterances.
+    if re.fullmatch(r"[0-9〇零一二三四五六七八九，。、 ]+", text):
+        return False
+    compact = re.sub(r"[\s，。！？、,.!?]+", "", text).casefold()
+    if 4 <= len(compact) <= 120 and re.fullmatch(r"(.{2,40})\1+", compact):
         return False
     # If there are no CJK characters and it's very short (e.g., "123 123 123" or "OK"), rules suffice
     has_cjk = any("\u4e00" <= ch <= "\u9fff" for ch in text)

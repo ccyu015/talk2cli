@@ -67,6 +67,10 @@ Copy-Item hotwords.example.txt hotwords.txt
 
 ---
 
+### Optional local Qwen3-ASR (experimental)
+
+After setup, run `.\.venv\Scripts\python.exe scripts\install_qwen_asr.py` in the project directory and restart. This downloads the CPU runtime and a [Qwen3-ASR 0.6B INT8 model](https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models) (~0.9 GB). Select it under 模型與校對 → 語音辨識後端. Breeze remains the default. Qwen3-ASR skips automatic gain and uses CPU even when text polishing uses GPU. Its optional vocabulary hints are off initially. Fixed replacements still apply. Recordings over 25 seconds are split near quiet points, which can cut words. Verify numbers and names before sending.
+
 ## 2. Usage
 
 - **Default Hotkey**: **`Right Alt`** (switchable in tray to `F9`, `F8`, `CapsLock`, `Ctrl + Win`, `Right Ctrl`). Press **`Esc`** while recording to cancel immediately without transcribing or pasting.

@@ -71,6 +71,12 @@ Copy-Item hotwords.example.txt hotwords.txt
 
 ---
 
+### 選用本機 Qwen3-ASR（實驗版）
+
+完成安裝後，在專案目錄執行 `.\.venv\Scripts\python.exe scripts\install_qwen_asr.py`，下載 CPU 套件和約 0.9 GB 的 [Qwen3-ASR 0.6B INT8 模型](https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models)。重新啟動後，到「模型與校對 → 語音辨識後端」切換，預設仍為 Breeze。
+
+千問語音辨識使用 CPU，略過自動增益。文字校對仍可使用 GPU。「Qwen3-ASR 使用個人熱詞」預設關閉，固定替換規則仍會套用。超過 25 秒的錄音會在音量較低處分段，接縫可能漏字。短句可能誤辨，送出前請核對數字與專有名詞。
+
 ## 2. 使用說明
 
 - **預設熱鍵**：**`Right Alt`（右 Alt）**（可在系統匣改為 `F9`、`F8`、`CapsLock`、`Ctrl + Win`、`Right Ctrl`）；錄音中途按 **`Esc`** 可直接取消，不送辨識也不貼上。

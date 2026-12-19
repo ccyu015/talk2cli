@@ -19,6 +19,7 @@ LOG_PATH = APP_DIR / "voice_input.log"
 class AppConfig:
     # ASR model & backend ("local" faster-whisper Breeze-ASR-25 | "openai_compatible" | "gemini")
     asr_backend: str = "local"
+    qwen_asr_hotwords: bool = False
     model_path: str = str(DEFAULT_MODEL_DIR)
     hf_repo_id: str = DEFAULT_HF_REPO
     device: str = "cuda"
