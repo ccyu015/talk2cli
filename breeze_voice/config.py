@@ -61,6 +61,7 @@ class AppConfig:
 
     # LLM post-processing ("local" Qwen3.5-4B via llama-server, or "openai_compatible" API)
     llm_polish_enabled: bool = True
+    full_rewrite: bool = False
     llm_backend: str = "local"  # "local" | "openai_compatible"
     llm_model_path: str = str(DEFAULT_LLM_MODEL)
     llm_server_path: str = str(DEFAULT_LLM_SERVER)

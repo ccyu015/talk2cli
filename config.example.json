@@ -34,6 +34,7 @@
   "smart_terminal_paste": true,
   "trailing_space": false,
   "llm_polish_enabled": true,
+  "full_rewrite": false,
   "llm_backend": "local",
   "llm_model_path": "models/Qwen3.5-4B-Q4_K_M.gguf",
   "llm_server_path": "bin/llama/llama-server.exe",

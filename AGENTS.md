@@ -11,3 +11,4 @@ context_terms.py 提供依語境篩選的詞彙提示，不直接取代文字。
 選用 Qwen3-ASR 時以 .venv\Scripts\python.exe scripts\install_qwen_asr.py 安裝。qwen_speech.py 只在選用時載入 CPU 辨識器，略過增益。熱詞提示與文字校對分開控制。純逐位數字及整段重複短句跳過模型改寫。41 段短音檔實際回放含校對，Breeze 完整符合 19 段，千問無提示 25 段。此批以數字為主，不能推估日常準確度。長音檔分段只做模擬測試，仍需真實長句及麥克風切換實測。
 
 共用 pipeline.process 處理聽寫、麥克風測試及離線回放。私人測試清單與學習紀錄限 .private/，禁止提交。
+語境確認與拒絕僅儲存詞對和分類計數，.private/feedback.json 可在介面清除。保守校對只接受候選編號，全文模式需自選。執行 python -B -m unittest discover。

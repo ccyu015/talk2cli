@@ -470,6 +470,7 @@ class LocalLLMPolisher:
         timeout_s: float = 10.0,
         extra_replacements: dict[str, str] | None = None,
         trace: dict | None = None,
+        vocabulary=(),
     ) -> tuple[str, float, bool]:
         """Run Layer-1 rules + optional Layer-2 LLM polishing.
 
@@ -489,11 +490,18 @@ class LocalLLMPolisher:
         if not self.cfg.llm_polish_enabled or not _needs_llm_polish(cleaned):
             return cleaned, 0.0, False
 
+        from . import corrections
+        limited = not self.cfg.full_rewrite
+        if limited:
+            pairs = corrections.allowed(cleaned, corrections.candidates(cleaned, vocabulary))
+            if not pairs:
+                return cleaned, 0., False
         t0 = time.perf_counter()
         if trace is not None:
             trace["llm_status"] = "fallback"
         from .context_terms import polish_messages
-        messages = polish_messages(cleaned, _FEW_SHOT_MESSAGES)
+        messages = (corrections.messages(cleaned, pairs) if limited else
+                    polish_messages(cleaned, _FEW_SHOT_MESSAGES))
         max_tokens = max(48, min(384, int(len(cleaned) * 2.2) + 24))
 
         if self.is_api_mode:
@@ -547,6 +555,11 @@ class LocalLLMPolisher:
                 out = out[1:-1].strip()
             if trace is not None:
                 trace.update(llm_output=out, llm_status="rejected")
+            if limited:
+                revised = corrections.apply_ids(cleaned, pairs, out)
+                if trace is not None:
+                    trace["llm_status"] = "accepted" if revised != cleaned else "unchanged"
+                return revised, time.perf_counter()-t0, revised != cleaned
             # Guard against hallucinated long answers or empty responses
             from .pipeline import safe_change
             if not safe_change(cleaned, out) or len(out) > max(int(len(cleaned) * 1.8) + 16, 36):

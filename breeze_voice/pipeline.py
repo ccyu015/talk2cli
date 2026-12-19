@@ -32,5 +32,5 @@ def process(path, cfg, worker, polisher, words, trace=None):
     if not result.text:
         return Result(result, "", 0.)
     replacements = words.merged_replacements(cfg.custom_replacements)
-    text, seconds, _ = polisher.polish(result.text, extra_replacements=replacements, trace=trace)
+    text, seconds, _ = polisher.polish(result.text, extra_replacements=replacements, trace=trace, vocabulary=words.terms())
     return Result(result, text, seconds)

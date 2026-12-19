@@ -19,6 +19,7 @@ from breeze_voice.pipeline import process
 
 def normalize(text):
     compact = re.sub(r"[\W_]", "", text.casefold())
+    compact = re.sub(r"^正常(?=[零〇一二三四五六七八九0-9]+$)", "", compact)
     if re.fullmatch("[零〇一二三四五六七八九0-9]+", compact):
         return compact.translate(str.maketrans("零〇一二三四五六七八九", "00123456789"))
     return compact
@@ -32,6 +33,11 @@ def main():
     cfg = load_config()
     cfg.asr_backend = args.backend
     cfg.llm_backend = "local"
+    if args.polish:
+        import socket
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            cfg.llm_port = sock.getsockname()[1]
     cfg.llm_polish_enabled = args.polish
     manifest = json.loads((ROOT/".private/replay.json").read_text("utf8"))
     words = HotwordsManager(HOTWORDS_PATH)

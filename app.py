@@ -949,7 +949,7 @@ class VoiceInputApp:
                 else:
                     if self.worker.is_loaded:
                         self.polisher.start_async()
-                    self.hud.show("✨ 已開啟 AI 潤飾／去贅詞 (Qwen3.5-4B)", bg="#1E1E2E", accent="#9B59B6", auto_hide_ms=1800)
+                    self.hud.show("✨ 已開啟 AI 校對", bg="#1E1E2E", accent="#9B59B6", auto_hide_ms=1800)
             self._refresh_tray()
         return _handler
 
@@ -1183,10 +1183,12 @@ class VoiceInputApp:
                 visible=lambda item: self.worker.backend == "qwen_asr",
             ),
             MenuItem(
-                "✨ 啟用 AI 校對／去贅詞",
+                "✨ 啟用 AI 校對",
                 self._toggle_bool_setting("llm_polish_enabled"),
                 checked=lambda item: self.cfg.llm_polish_enabled,
             ),
+            MenuItem("允許全文潤飾與去贅詞", self._toggle_bool_setting("full_rewrite"),
+                     checked=lambda item: self.cfg.full_rewrite),
             MenuItem(f"🧠 後處理校對後端（{backend_short}）", Menu(*llm_backend_items)),
             Menu.SEPARATOR,
             MenuItem("⏱️ 閒置自動釋放 VRAM", Menu(*idle_items)),

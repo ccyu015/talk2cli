@@ -51,7 +51,9 @@ def show(root, app, keys, icon=None):
     def label(parent, text):
         ttk.Label(parent, text=text).pack(anchor="w", pady=4)
 
+    from . import corrections
     path = app.hotwords.path
+    feedback = path.parent / ".private" / "feedback.json"
     label(words, "一行一個詞，優先詞放前面（前 35 個提示辨識）。固定替換寫成「錯字=正字」。")
     editor = ScrolledText(words, height=10, font=("Microsoft JhengHei UI", 11), undo=True)
     editor.pack(fill="both", expand=True)
@@ -165,7 +167,8 @@ def show(root, app, keys, icon=None):
         edit.delete("1.0", "end")
         edit.insert("1.0", output)
         known, pending = classified_terms(raw, output)
-        display(pending + known)
+        options = corrections.candidates(raw, app.hotwords.terms(), feedback)
+        display(options + known)
         if pending:
             tips.set(f"待確認 {len(pending)} 筆，已校對 {len(known)} 筆。請確認候選詞再儲存。")
         elif known:
@@ -261,6 +264,31 @@ def show(root, app, keys, icon=None):
             note = "已修正本段" if span else ("本段已含正詞" if b in value else "請手動確認本段位置")
             tips.set(("字典已有" if exists else "已加入字典") + f"「{line}」 · {note}")
 
+    def feedback_action(accept):
+        a, b = src.get().strip(), dst.get().strip()
+        if not valid(a) or not valid(b) or a == b or a not in raw:
+            return alert("請選擇原文中的詞和正確詞。")
+        if not corrections.topic(raw, a) and accept:
+            return alert("無法判斷語境，請選擇只改本段或加入熱詞。")
+        try:
+            corrections.remember(raw, a, b, accept, feedback)
+        except OSError:
+            return alert("無法儲存本機學習紀錄。")
+        where = correction_span(edit.get("1.0", "end-1c"), a, b)
+        if accept and where:
+            edit.replace(f"1.0+{where[0]}c", f"1.0+{where[1]}c", b)
+        display([p for p in pairs if p != (a,b)])
+        tips.set(("已記住語境，" + ("已修正本段" if where else "請確認本段文字"))
+                 if accept else "已在本機記錄拒絕")
+
+    def clear_feedback():
+        if ask("清除所有本機語境確認及拒絕紀錄？個人熱詞會保留。"):
+            try:
+                feedback.unlink(missing_ok=True)
+                tips.set("已清除語境紀錄")
+            except OSError:
+                alert("無法清除語境紀錄。")
+
     history.bind("<<ComboboxSelected>>", load)
     choices.bind("<<ComboboxSelected>>", select)
     button(actions, "更新紀錄", refresh)
@@ -281,6 +309,10 @@ def show(root, app, keys, icon=None):
     button(bar, "修正並加入熱詞", lambda: learn(False))
     button(bar, "只改本段", apply_once)
     button(bar, "所有情境固定替換…", lambda: learn(True))
+    feedback_bar = row(review)
+    button(feedback_bar, "修正並記住語境", lambda: feedback_action(True))
+    button(feedback_bar, "拒絕建議", lambda: feedback_action(False))
+    button(feedback_bar, "清除語境紀錄", clear_feedback)
     label(review, "熱詞提供辨識提示。固定替換不判斷上下文，可能誤改其他句子。")
     refresh()
 

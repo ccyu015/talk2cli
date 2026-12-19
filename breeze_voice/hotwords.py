@@ -66,6 +66,10 @@ class HotwordsManager:
         except Exception as exc:
             logger.warning("Failed to load hotwords from %s: %s", self.path, exc)
 
+    def terms(self):
+        self._reload_if_changed()
+        return tuple(self._terms)
+
     def asr_terms(self):
         self._reload_if_changed()
         return ",".join(t.replace(",", " ") for t in self._terms[:35])[:300]

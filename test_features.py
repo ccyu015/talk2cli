@@ -159,7 +159,7 @@ class Features(unittest.TestCase):
             cfg.dictation_log = True
             save_config(cfg, path)
             self.assertTrue(load_config(path).dictation_log)
-            model = LocalLLMPolisher(AppConfig())
+            model = LocalLLMPolisher(AppConfig(full_rewrite=True))
             trace = {}
             result = {"choices":[{"message":{"content":"這是一個科學功能"}}]}
             with patch.object(model, "wait_until_ready", return_value=True), patch(
