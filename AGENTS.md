@@ -39,3 +39,9 @@ Alpha.3 由 context_terms.py 定位子句、feedback.py 管理私有語境選擇
 設定中心按游標所在螢幕工作區置中，預覽框使用父視窗螢幕。用已選取字數確認 Tk 選區，未驗證實際輸入法組字外觀。公司名和政策方向需混合語境測試，勿自動變更警方等主詞。技術詞大小寫須排除路徑、識別字。
 
 本機 Breeze 的提示詞分流位於 pipeline.process，保留自訂提示及其他後端。保守模式額外語意檢查只用就緒的本機千問，不與既有候選重複呼叫。Result.suggestions 與 _reviews 第三欄只供人工審核，不傳給 apply_ids。執行 unittest discover，含 test_semantic.py 與 Tk 測試。已做本機音檔提示對照與端到端辨識校對回放，未實測真實桌面貼上及泛化準確率。
+
+
+## 2026-12-20 批次轉錄 CUDA 相容性
+
+Windows 的 transcribe_breeze.py 會先從同一虛擬環境的 nvidia/cublas/bin 載入 cuBLAS Lt 及主 DLL，再匯入 faster_whisper。原本批次環境曾混載 CUDA 12.5 與 12.9，模型載入成功但首次編碼回報 CUBLAS_STATUS_NOT_SUPPORTED。保留 CPU 與未安裝完整 wheel 的原載入流程。未變更桌面聽寫或系統 PATH。
+驗證用 python -B -m unittest discover 與原 PowerShell 包裝器的 breeze 子命令。CUDA int8_float16 實測 12 秒及 110 秒音訊可輸出三種檔案。更動 CUDA 時應核對實際載入的兩個 DLL 路徑與首段編碼，不能只測模型載入。長音檔驗收另按每次轉錄輸出確認，未驗證其他顯卡及乾淨安裝。

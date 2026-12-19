@@ -8,6 +8,7 @@ Shares the same local Breeze-ASR-25 CTranslate2 model as Breeze Voice Input:
 from __future__ import annotations
 
 import argparse
+import ctypes
 import json
 import sys
 import time
@@ -15,6 +16,19 @@ from pathlib import Path
 
 from breeze_voice.cuda_env import setup_cuda_dlls
 from breeze_voice.config import DEFAULT_MODEL_DIR
+
+
+def _load_cublas_pair(device: str) -> list:
+    """Keep cuBLAS and its Lt dependency from the same wheel for this batch job."""
+    if sys.platform != "win32" or device == "cpu":
+        return []
+    folder = Path(sys.prefix) / "Lib" / "site-packages" / "nvidia" / "cublas" / "bin"
+    # Windows may otherwise mix the toolkit, whisper.cpp and Python DLLs.
+    # Load Lt before cuBLAS, before CTranslate2 resolves either by basename.
+    paths = [folder / name for name in ("cublasLt64_12.dll", "cublas64_12.dll")]
+    if not all(path.is_file() for path in paths):
+        return []  # Preserve the system CUDA fallback for installs without the wheel.
+    return [ctypes.WinDLL(str(path)) for path in paths]
 
 
 def _fmt_srt_time(seconds: float) -> str:
@@ -38,6 +52,7 @@ def transcribe_file(
     opencc_s2twp: bool = False,
 ) -> dict:
     setup_cuda_dlls()
+    _cublas_handles = _load_cublas_pair(device)
     from faster_whisper import WhisperModel
 
     audio_path = Path(audio_path).resolve()
