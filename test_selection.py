@@ -161,7 +161,7 @@ class Selection(unittest.TestCase):
         self.edit.tag_add("sel","1.2","1.4")
         self.button.invoke()
         self.history.current(1)
-        with patch("breeze_voice.preferences.messagebox.askyesno", return_value=True):
+        with patch("breeze_voice.preferences.message", return_value=True):
             self.history.event_generate("<<ComboboxSelected>>")
         self.wait()
         self.assertEqual(self.edit.get("1.0","end-1c"),"另一筆")
@@ -205,7 +205,7 @@ class Selection(unittest.TestCase):
         self.root.after(830, fired.set, True)
         self.root.wait_variable(fired)
 
-    @patch("breeze_voice.preferences.messagebox.askyesno", return_value=False)
+    @patch("breeze_voice.preferences.message", return_value=False)
     def test_follow_unless_dirty(self, ask):
         self.setUpPanel()
         self.app._reviews = [("第一筆", "第一筆", ())]
@@ -227,31 +227,116 @@ class Selection(unittest.TestCase):
         self.panel.review_latest()
         self.assertEqual(self.edit.get("1.0","end-1c"), "下一筆")
 
-    @patch("breeze_voice.preferences.local_candidates", return_value=[("近渡", "進度")])
-    @patch("breeze_voice.selection.suggest")
-    def test_full_editor_and_compare(self, suggest, analyze):
+    @patch("breeze_voice.preferences.confirm_selection", return_value=True)
+    @patch("breeze_voice.selection.suggest", return_value="專案進度報告。")
+    def test_full_editor_and_compare(self, suggest, confirm):
         self.setUpPanel()
         self.app._reviews = [("專案近渡","專案近渡",())]
         self.panel.review_latest()
         self.edit.insert("end","報告")
         self.button.invoke()
         self.wait()
-        suggest.assert_not_called()
-        self.assertEqual(analyze.call_args.args[1], "專案近渡報告")
-        choices = self.find_widgets(ttk.Combobox)[1]
-        self.assertIn("進度", choices.get())
-        self.edit.replace("1.2", "1.4", "進度")
-        self.tick()
-        self.assertIn("已校對", choices.get())
+        suggest.assert_called_once_with(self.app.polisher, "專案近渡報告")
+        confirm.assert_called_once_with(self.panel,"專案近渡報告","專案進度報告。",whole=True)
+        self.assertEqual(self.edit.get("1.0","end-1c"), "專案進度報告。")
+        self.edit.edit_undo()
+        self.assertEqual(self.edit.get("1.0","end-1c"), "專案近渡報告")
+        self.edit.tag_add("sel","1.0","end-1c")
+        confirm.return_value = False
+        self.button.invoke()
+        self.wait()
+        self.assertEqual(suggest.call_args_list[0], suggest.call_args_list[1])
+        self.assertFalse(confirm.call_args.kwargs["whole"])
         self.app._copy_text.assert_not_called()
 
-    @patch("breeze_voice.preferences.local_candidates", return_value=[("重念", "重唸")])
-    def test_stale_full_review(self, analyze):
+    @patch("breeze_voice.preferences.confirm_selection")
+    @patch("breeze_voice.selection.suggest", return_value="前文重唸後文")
+    def test_stale_full_review(self, suggest, confirm):
         self.setUpPanel()
         self.button.invoke()
         self.edit.insert("end","改")
         self.wait()
-        self.assertNotIn("重唸", str(self.find_widgets(ttk.Combobox)[1]["values"]))
+        confirm.assert_not_called()
+
+    @patch("breeze_voice.preferences.message", return_value=False)
+    def test_history_live_with_edits(self, ask):
+        self.setUpPanel()
+        self.edit.insert("end","草稿")
+        for n in range(2):
+            self.app._reviews = [(str(n),str(n),()), *self.app._reviews]
+            self.panel.review_latest()
+            self.assertEqual(self.history.current(), n+1)
+            self.assertIn(str(n), self.history["values"][0])
+            self.assertEqual(self.edit.get("1.0","end-1c"), "前文重念後文草稿")
+        self.history.current(0)
+        self.history.event_generate("<<ComboboxSelected>>")
+        self.assertEqual(self.history.current(), 2)
+        ask.return_value=True
+        self.history.current(0)
+        self.history.event_generate("<<ComboboxSelected>>")
+        self.assertEqual(self.edit.get("1.0","end-1c"), "1")
+
+    @patch("breeze_voice.preferences.message")
+    def test_manual_draft_and_copy(self, alert):
+        self.setUpPanel()
+        self.app._reviews = [("測試內容","測試內容",())]
+        self.panel.review_latest()
+        buttons = {w["text"]:w for w in self.find_widgets(ttk.Button)}
+        manual = buttons["手動修正"]
+        manual.invoke()
+        fields = [w for w in self.find_widgets(ttk.Entry) if not isinstance(w,ttk.Combobox)]
+        buttons["修正並複製"].invoke()
+        self.assertIn("原詞",alert.call_args.args[1])
+        self.assertIn("改成",alert.call_args.args[1])
+        self.app._copy_text.assert_not_called()
+        fields[0].insert(0,"測試")
+        fields[1].insert(0,"驗收")
+        manual.invoke()
+        manual.invoke()
+        self.assertEqual([w.get() for w in fields[:2]], ["測試","驗收"])
+        buttons["修正並複製"].invoke()
+        self.app._copy_text.assert_called_once_with("驗收內容")
+        self.panel.destroy()
+        show(self.root,self.app,[("f9","F9")])
+        self.panel=self.root.children["preferences"]
+        next(w for w in self.find_widgets(ttk.Button) if w["text"]=="手動修正").invoke()
+        fields = [w for w in self.find_widgets(ttk.Entry) if not isinstance(w,ttk.Combobox)]
+        self.assertEqual([w.get() for w in fields[:2]], ["",""])
+
+    @patch("breeze_voice.preferences.confirm_selection",return_value=False)
+    @patch("breeze_voice.selection.suggest",return_value="修改建議")
+    def test_preview_waits_for_grab(self, suggest, confirm):
+        self.setUpPanel()
+        self.panel.deiconify()
+        self.root.update()
+        self.panel.grab_set()
+        try:
+            self.button.invoke()
+            self.tick()
+            confirm.assert_not_called()
+        finally:
+            self.panel.grab_release()
+        self.wait()
+        confirm.assert_called_once()
+
+    def test_prefer_active_edits_over_saved_pair(self):
+        self.setUpPanel()
+        self.app._reviews = [("甲乙", "甲乙", (("甲","丙"),("乙","丁")))]
+        self.panel.review_latest()
+        inputs = [w for w in self.find_widgets(ttk.Entry) if not isinstance(w, ttk.Combobox)]
+        manual = next(w for w in self.find_widgets(ttk.Button) if w["text"] == "手動修正")
+        manual.invoke()
+        inputs[1].insert("end","舊")
+        manual.invoke()
+        inputs[1].insert("end","新")
+        manual.invoke()
+        self.assertEqual(inputs[1].get(), "丙新")
+        choices = self.find_widgets(ttk.Combobox)[1]
+        choices.current(1)
+        choices.event_generate("<<ComboboxSelected>>")
+        self.assertEqual(inputs[1].get(),"丁")
+        manual.invoke()
+        self.assertEqual(inputs[1].get(),"丙新")
 
     def test_undo_removes_inferred_change(self):
         self.setUpPanel()
@@ -268,11 +353,13 @@ class Selection(unittest.TestCase):
     @patch("breeze_voice.preferences.local_candidates", return_value=[("重念", "重唸")])
     def test_keep_full_results_after_arrival(self, analyze):
         self.setUpPanel()
+        self.edit.insert("end","文字"*181)
+        self.edit.edit_reset()
         self.button.invoke()
         self.app._reviews = [("下一筆","下一筆",())]
         self.wait()
         self.tick()
-        self.assertEqual(self.edit.get("1.0","end-1c"), "前文重念後文")
+        self.assertEqual(self.edit.get("1.0","end-1c"), "前文重念後文"+"文字"*181)
         self.assertIn("重唸", self.find_widgets(ttk.Combobox)[1].get())
 
     def test_center_and_selection(self):

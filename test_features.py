@@ -285,7 +285,7 @@ class Features(unittest.TestCase):
             phrase = "政策緊縮，比較南電跟緊縮的營收"
             app._reviews = [(phrase, phrase, ())]
             panel.review_latest()
-            with patch("breeze_voice.preferences.messagebox.askyesno", return_value=True):
+            with patch("breeze_voice.preferences.message", return_value=True):
                 next(w for w in descend(panel) if isinstance(w, tk.ttk.Button)
                      and w["text"] == "有新紀錄").invoke()
             next(w for w in descend(panel) if isinstance(w, tk.ttk.Button)
@@ -296,7 +296,7 @@ class Features(unittest.TestCase):
             sample = "用 codecs 開發程式"
             app._reviews = [(sample, sample, ())]
             controls = {w["text"]:w for w in descend(panel) if isinstance(w, tk.ttk.Button)}
-            with patch("breeze_voice.preferences.messagebox.askyesno", return_value=True):
+            with patch("breeze_voice.preferences.message", return_value=True):
                 controls["有新紀錄"].invoke()
             self.assertIn("Codex", str(boxes[1]["values"]))
             controls["修正並複製"].invoke()

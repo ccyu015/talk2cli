@@ -166,12 +166,89 @@ def reveal(window, size=None):
     window.deiconify()
 
 
-def confirm_selection(parent, original, proposal):
+def _modal(dialog, actions, affirmative, dismiss=None, *, texts=()):
+    """Show a themed modal, restoring the previous focus and grab on close."""
+    accepted = False
+    try:
+        previous_focus = dialog.focus_get()
+    except KeyError:
+        # The native combobox list can own focus without a Python widget.
+        previous_focus = None
+    previous_grab = dialog.grab_current()
+    previous_grab_status = previous_grab.grab_status() if previous_grab else None
+
+    def finish(value=False):
+        nonlocal accepted
+        accepted = value
+        dialog.destroy()
+
+    yes = ttk.Button(actions, text=affirmative, command=lambda: finish(True))
+    if dismiss is None:
+        default = yes
+        yes.configure(default="active")
+        yes.pack(side="right")
+    else:
+        default = ttk.Button(actions, text=dismiss, command=finish, default="active")
+        default.pack(side="right")
+        yes.pack(side="right", padx=(0, 8))
+    dialog.protocol("WM_DELETE_WINDOW", finish)
+    dialog.bind("<Escape>", lambda event: finish())
+    dialog.bind("<Return>", lambda event: finish(dismiss is None or dialog.focus_get() == yes))
+    follow(dialog, *texts)
+    reveal(dialog)
+    dialog.grab_set()
+    default.focus_set()
+    try:
+        dialog.wait_window()
+    finally:
+        try:
+            if previous_grab and previous_grab.winfo_exists():
+                if previous_grab_status == "global":
+                    previous_grab.grab_set_global()
+                else:
+                    previous_grab.grab_set()
+            if previous_focus and previous_focus.winfo_exists():
+                previous_focus.focus_set()
+        except tk.TclError:
+            pass
+    return accepted
+
+
+def message(parent, text, *, confirm=False, title="Breeze"):
+    """Show a themed message or confirmation, returning explicit acceptance."""
+    dialog = tk.Toplevel(parent, name="message_dialog")
+    dialog.withdraw()
+    dialog.title(title)
+    if parent.winfo_viewable():
+        dialog.transient(parent)
+    content = ttk.Frame(dialog, padding=16)
+    content.pack(fill="both", expand=True)
+    left, top, right, bottom = _work_area(dialog)
+    actions = ttk.Frame(content)
+    actions.pack(side="bottom", fill="x", pady=(16, 0))
+    label = ttk.Label(content, text=text, justify="left",
+                      wraplength=max(1, min(480, right - left - 64)))
+    label.pack(anchor="w", fill="x")
+    dialog.update_idletasks()
+    texts = ()
+    if dialog.winfo_reqheight() + 40 > bottom - top - 48:
+        label.destroy()
+        body = scrolled_text(content, width=50, height=16, wrap="word",
+                             font="TkDefaultFont", exportselection=False)
+        body.insert("1.0", text)
+        body.configure(state="disabled")
+        texts = (body,)
+    dialog.resizable(False, False)
+    return _modal(dialog, actions, "確定", "取消" if confirm else None, texts=texts)
+
+
+def confirm_selection(parent, original, proposal, *, whole=False):
     """Modal preview with explicit acceptance and a safe cancel default."""
     dialog = tk.Toplevel(parent, name="selection_preview")
     dialog.withdraw()
-    dialog.title("反白修正預覽")
-    dialog.transient(parent)
+    dialog.title("全文修正預覽" if whole else "反白修正預覽")
+    if parent.winfo_viewable():
+        dialog.transient(parent)
     content = ttk.Frame(dialog, padding=16)
     content.pack(fill="both", expand=True)
     texts = []
@@ -182,27 +259,17 @@ def confirm_selection(parent, original, proposal):
         text.insert("1.0", value)
         text.configure(state="disabled")
         texts.append(text)
-    ttk.Label(content, text="只更新編輯框內這一段？").pack(anchor="w", pady=(12, 8))
+
+    def clear_other_selection(event):
+        if event.widget.tag_ranges("sel"):
+            for text in texts:
+                if text != event.widget:
+                    text.tag_remove("sel", "1.0", "end")
+
+    for text in texts:
+        text.bind("<<Selection>>", clear_other_selection)
+    question = "更新編輯框內的全文？" if whole else "只更新編輯框內這一段？"
+    ttk.Label(content, text=question).pack(anchor="w", pady=(12, 8))
     actions = ttk.Frame(content)
     actions.pack(fill="x")
-
-    accepted = False
-
-    def finish(value=False):
-        nonlocal accepted
-        accepted = value
-        dialog.destroy()
-
-    no = ttk.Button(actions, text="保留原文", command=finish, default="active")
-    yes = ttk.Button(actions, text="套用修正", command=lambda: finish(True))
-    no.pack(side="right")
-    yes.pack(side="right", padx=(0, 8))
-    dialog.protocol("WM_DELETE_WINDOW", finish)
-    dialog.bind("<Escape>", lambda event: finish())
-    dialog.bind("<Return>", lambda event: finish(dialog.focus_get() == yes))
-    follow(dialog, *texts)
-    reveal(dialog)
-    dialog.grab_set()
-    no.focus_set()
-    dialog.wait_window()
-    return accepted
+    return _modal(dialog, actions, "套用修正", "保留原文", texts=texts)

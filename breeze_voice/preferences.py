@@ -5,11 +5,11 @@ import time
 import queue
 import threading
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import ttk
 
 from .context_terms import classified_terms, correction_span
 from .learning import duplicate_preview, differences, local_candidates, save_words, valid, word_key
-from .settings_theme import apply as apply_theme, confirm_selection, follow, prefers_dark, reveal, scrolled_text
+from .settings_theme import apply as apply_theme, confirm_selection, message, follow, prefers_dark, reveal, scrolled_text
 
 
 def show(root, app, keys, icon=None):
@@ -38,10 +38,10 @@ def show(root, app, keys, icon=None):
         tabs.add(frame, text="  " + title + "  ")
 
     def alert(msg):
-        messagebox.showwarning("Breeze", msg, parent=window)
+        message(window, msg, title="請確認")
 
     def ask(msg):
-        return messagebox.askyesno("Breeze", msg, parent=window)
+        return message(window, msg, confirm=True, title="確認操作")
 
     def row(parent):
         bar = ttk.Frame(parent)
@@ -114,7 +114,7 @@ def show(root, app, keys, icon=None):
                     content() == baseline or ask("放棄未儲存的字典變更？") else None)
 
     heading = row(review)
-    ttk.Label(heading, text="最近辨識紀錄　·　AI 校對會分析全文，反白時只預覽選取範圍。").pack(side="left")
+    ttk.Label(heading, text="最近辨識紀錄　·　AI 校對預覽全文或反白範圍。").pack(side="left")
     selection_status = ttk.Label(heading)
     selection_status.pack(side="right")
     history = ttk.Combobox(row(review), state="readonly")
@@ -146,22 +146,39 @@ def show(root, app, keys, icon=None):
     manual = False
     selected_pair = ("", "")
 
+    drafts = {}
+    seen = None
+
+    def draft_key():
+        return id(entries[active]) if active >= 0 else None
+
+    def save_draft():
+        drafts[draft_key()] = (src.get(), dst.get())
+
     def editing_terms():
         return manual or (src.get(), dst.get()) != selected_pair
 
     def manual_input():
         nonlocal manual
         if manual:
+            save_draft()
             display(list(pairs))
             return
         manual = True
+        draft = drafts.get(draft_key()) if (src.get(), dst.get()) == selected_pair else None
+        if draft is not None:
+            for field, value in zip((src, dst), draft):
+                field.delete(0, "end")
+                field.insert(0, value)
         controls.pack(fill="x")
-        manual_button.configure(text="取消手動修正")
+        manual_button.configure(text="收合手動修正")
         src.focus_set()
-        tips.set("輸入原詞和正詞。要跨情境替換，請至個人字典設定。")
+        tips.set("「原詞」填上方原文中的字詞，「改成」填正詞。「修正並複製」會複製整段。")
 
     def select(event=None):
         nonlocal selected_pair, manual
+        if event and editing_terms():
+            save_draft()
         index = choices.current()
         manual = False
         manual_button.configure(text="手動修正")
@@ -207,8 +224,13 @@ def show(root, app, keys, icon=None):
         if event and ix == active:
             return
         if event and dirty() and not ask("放棄編輯中的內容並切換紀錄？"):
-            history.current(active)
+            if active >= 0:
+                history.current(active)
+            else:
+                history.set("")
             return
+        if ix == 0:
+            latest.pack_forget()
         active = ix
         revision += 1
         raw, output, suggested = entries[ix] if ix >= 0 else ("", "", ())
@@ -229,20 +251,37 @@ def show(root, app, keys, icon=None):
         elif raw:
             tips.set("可以直接編輯文字，或按「AI 校對」找錯字。")
 
-    def refresh():
-        latest.pack_forget()
-        entries[:] = app._reviews
+    def sync_list(keep_editor):
+        nonlocal active, seen
+        current = entries[active] if active >= 0 else None
+        seen = app._reviews
+        entries[:] = seen
+        if keep_editor and current is not None:
+            # A record can scroll out of the app's ten-item history while being edited.
+            active = next((i for i, row in enumerate(entries) if row is current), len(entries))
+            if active == len(entries):
+                entries.append(current)
+        keys = {id(row) for row in entries}
+        for key in list(drafts):
+            if key not in keys and key is not None:
+                del drafts[key]
         history.set("")
         history["values"] = [f"{i+1}. {out[:60]}" for i, (_, out, _) in enumerate(entries)]
-        if entries:
-            history.current(0)
+        index = active if keep_editor else (0 if entries else -1)
+        if index >= 0:
+            history.current(index)
+
+    def refresh():
+        sync_list(False)
         load()
 
     def check_latest():
-        if entries == app._reviews or latest.winfo_manager():
+        # The app publishes a new list for each result, even identical dictations.
+        if seen is app._reviews or window.tk.call("grab", "current", window):
             return
-        if (active > 0 or dirty() or edit.tag_ranges("sel")
+        if (latest.winfo_manager() or active > 0 or dirty() or edit.tag_ranges("sel")
                 or preview_button.instate(["disabled"]) or choices.current() > 0):
+            sync_list(True)
             latest.pack(side="right")
         else:
             refresh()
@@ -271,11 +310,12 @@ def show(root, app, keys, icon=None):
     def release_review(event):
         if event.widget == window:
             window.after_cancel(window.review_timer)
+            drafts.clear()
             window.review_latest = None
 
     window.bind("<Destroy>", release_review, add="+")
 
-    def analyze():
+    def analyze_long_text():
         source = edit.get("1.0", "end-1c")
         if not source.strip():
             tips.set("請先輸入文字或完成一次聽寫。")
@@ -288,7 +328,7 @@ def show(root, app, keys, icon=None):
             return
         ticket = revision
         results = queue.Queue()
-        tips.set("本機分析中…")
+        tips.set("全文超過 360 字，改為找出候選詞。可反白較短段落預覽。")
         preview_button.state(["disabled"])
 
         def worker():
@@ -310,7 +350,7 @@ def show(root, app, keys, icon=None):
         def poll():
             if root.children.get("preferences") is not window:
                 return
-            if results.empty():
+            if results.empty() or window.tk.call("grab", "current", window):
                 root.after(120, poll)
                 return
             check_latest()
@@ -325,7 +365,7 @@ def show(root, app, keys, icon=None):
             else:
                 offered[:] = list(dict.fromkeys(items + offered))
                 display([p for p in offered if p[0] in source] + changes())
-                tips.set("請核對下方建議。" if pairs else "千問沒有新建議。")
+                tips.set("全文超過 360 字，僅分析詞彙。可反白較短段落預覽。")
 
         threading.Thread(target=worker, daemon=True).start()
         root.after(120, poll)
@@ -387,15 +427,19 @@ def show(root, app, keys, icon=None):
 
     def preview_selection():
         from .selection import suggest, LIMIT
-        if not edit.tag_ranges("sel"):
-            return analyze()
-        start, end = edit.index("sel.first"), edit.index("sel.last")
+        selection = tuple(map(str, edit.tag_ranges("sel")))
+        start, end = selection or ("1.0", "end-1c")
         chosen = edit.get(start, end)
-        if not chosen.strip() or len(chosen) > LIMIT:
+        if not chosen.strip():
+            tips.set("請先輸入文字或完成一次聽寫。")
+            return
+        if len(chosen) > LIMIT:
+            if not selection:
+                return analyze_long_text()
             tips.set(f"請選取 1 至 {LIMIT} 個字。")
             return
         if app.polisher.is_api_mode or not app.cfg.llm_polish_enabled:
-            tips.set("反白修正只用本機千問，請先切換至本機並啟用 AI 校對。")
+            tips.set("AI 校對只用本機千問，請先切換至本機並啟用 AI 校對。")
             return
         if app.recorder.is_recording or app._busy_transcribing:
             tips.set("請等錄音和辨識完成。")
@@ -403,7 +447,7 @@ def show(root, app, keys, icon=None):
         snapshot = edit.get("1.0", "end-1c")
         record = revision
         results = queue.Queue()
-        tips.set("本機千問正在校對反白文字…")
+        tips.set("本機千問正在校對反白文字…" if selection else "本機千問正在校對全文…")
         preview_button.state(["disabled"])
 
         def work():
@@ -414,13 +458,13 @@ def show(root, app, keys, icon=None):
 
         def unchanged():
             return (window.winfo_exists() and record == revision
-                    and tuple(map(str, edit.tag_ranges("sel"))) == (start, end)
+                    and tuple(map(str, edit.tag_ranges("sel"))) == selection
                     and snapshot == edit.get("1.0", "end-1c"))
 
         def poll():
             if window.master.children.get('preferences') is not window:
                 return
-            if results.empty():
+            if results.empty() or window.tk.call("grab", "current", window):
                 window.master.after(100, poll)
                 return
             check_latest()
@@ -437,7 +481,7 @@ def show(root, app, keys, icon=None):
             else:
                 left = chosen[:len(chosen)-len(chosen.lstrip())]
                 right = chosen[len(chosen.rstrip()):]
-                accepted = confirm_selection(window, chosen, proposal)
+                accepted = confirm_selection(window, chosen, proposal, whole=not selection)
                 if accepted and unchanged():
                     edit.edit_separator()
                     edit.replace(start, end, left + proposal + right)
@@ -458,9 +502,18 @@ def show(root, app, keys, icon=None):
     def apply_once(copy=False):
         a, b = src.get().strip(), dst.get().strip()
         value = edit.get("1.0", "end-1c")
+        if not a or not b:
+            (src if not a else dst).focus_set()
+            return alert("請在「原詞」填入上方文字中要替換的字詞，並在「改成」填入正詞。\n\n"
+                         "「修正並複製」會替換後複製整段。只想複製現有文字，請按「複製修正版」。")
+        if a == b:
+            return alert("「原詞」與「改成」相同，請在「改成」輸入不同的文字。")
         spans = corrections.manual_spans(value, a, b)
-        if not spans or not b:
-            return alert("無法確認位置，請直接編輯文字。")
+        if not spans:
+            if a not in value:
+                return alert("上方文字找不到「原詞」。請核對空格、大小寫及標點，或直接編輯後按「複製修正版」。")
+            return alert("無法唯一定位「原詞」。請補上前後文字縮小範圍，或直接編輯後按「複製修正版」。")
+        save_draft()
         for start, end in reversed(spans):
             edit.replace(f"1.0+{start}c", f"1.0+{end}c", b)
         display([pair for pair in pairs if pair != (a,b)])
@@ -571,7 +624,7 @@ def show(root, app, keys, icon=None):
         if ask("永久刪除所有辨識文字日誌與除錯錄音？"):
             try:
                 count = app.diagnostics.clear()
-                messagebox.showinfo("Breeze", f"已刪除 {count} 個日誌檔。", parent=window)
+                message(window, f"已刪除 {count} 個日誌檔。")
             except OSError:
                 alert("部分日誌無法刪除，請確認檔案未遭鎖定。")
 
