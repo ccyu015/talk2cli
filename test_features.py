@@ -88,7 +88,7 @@ class Features(unittest.TestCase):
     def test_repeated_dictation(self):
         from breeze_voice.text_polisher import _needs_llm_polish, clean_asr_rules
         for text in ("好 OK 好 ok", "測試一下 GPU，測試一下 GPU。",
-                     "123456789 123456789 123456789", "不要 GitHub。不要 GitHub。"):
+                     " ".join(["804762953"] * 3), "不要 GitHub。不要 GitHub。"):
             self.assertFalse(_needs_llm_polish(clean_asr_rules(text)))
         self.assertTrue(_needs_llm_polish("我想確認這個程式是否完成"))
         self.assertEqual(clean_asr_rules("零一二三，零一二三，零一二三。"), "0123 0123 0123")

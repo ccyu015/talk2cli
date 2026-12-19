@@ -30,7 +30,7 @@ from breeze_voice.asr_api import resolve_asr_api_key, transcribe_via_gemini, tra
 from breeze_voice.audio_recorder import InputDeviceInfo, OnDemandRecorder, list_input_devices, normalize_audio, save_wav_16k
 from breeze_voice.clipboard_paste import foreground_handle, paste_text_at_cursor, set_clipboard_text
 from breeze_voice.diagnostics import Diagnostics
-from breeze_voice import qwen_speech
+from breeze_voice import qwen_speech, pipeline
 from breeze_voice.config import APP_DIR, CONFIG_PATH, HOTWORDS_PATH, LOG_PATH, AppConfig, load_config, save_config
 from breeze_voice.hotkey_listener import HOTKEY_PRESETS, GlobalHotkeyListener
 from breeze_voice.hotwords import HotwordsManager
@@ -368,6 +368,10 @@ class ASRWorkerManager:
 
     def transcribe(self, wav_path: Path, initial_prompt: str | None = None) -> tuple[str, float]:
         """Transcribe WAV via configured ASR backend (local faster-whisper, OpenAI/Groq API, or Gemini API)."""
+        result = self.recognize(wav_path, initial_prompt)
+        return result.text, result.seconds
+
+    def recognize(self, wav_path, initial_prompt=None):
         prompt = initial_prompt if initial_prompt is not None else self.cfg.initial_prompt
         if self.backend == "openai_compatible":
             text, elapsed = transcribe_via_openai_compatible(
@@ -379,7 +383,7 @@ class ASRWorkerManager:
                 initial_prompt=prompt,
             )
             self._last_used = time.monotonic()
-            return text, elapsed
+            return pipeline.Recognition(text, elapsed, self.backend)
 
         if self.backend == "gemini":
             text, elapsed = transcribe_via_gemini(
@@ -389,7 +393,7 @@ class ASRWorkerManager:
                 initial_prompt=prompt,
             )
             self._last_used = time.monotonic()
-            return text, elapsed
+            return pipeline.Recognition(text, elapsed, self.backend)
 
         if not self.wait_until_ready(timeout=90.0):
             raise RuntimeError(self._last_error or "模型載入失敗，請檢查日誌。")
@@ -423,7 +427,7 @@ class ASRWorkerManager:
             self._last_used = time.monotonic()
 
             if resp.get("event") == "result":
-                return str(resp.get("text", "")), float(resp.get("elapsed", 0.0))
+                return pipeline.Recognition(str(resp["text"]), float(resp["elapsed"]), self.backend, tuple(resp.get("segments", ())))
             raise RuntimeError(resp.get("error", "未知辨識錯誤"))
 
 
@@ -630,23 +634,16 @@ class VoiceInputApp:
             else:
                 self.hud.show("⚡ Breeze-ASR-25 辨識中...", bg="#1E1E2E", accent="#F1C40F")
 
-            prompt_with_hotwords = self.hotwords.build_initial_prompt(self.cfg.initial_prompt)
-            stage = "asr"
-            raw_text, elapsed = self.worker.transcribe(wav_path, initial_prompt=prompt_with_hotwords)
+            stage = "pipeline"
+            result = pipeline.process(wav_path, self.cfg, self.worker, self.polisher, self.hotwords, trace)
+            raw_text, elapsed = result.recognition.text, result.recognition.seconds
+            text, polish_s = result.text, result.polish_seconds
             if not raw_text:
                 self.diagnostics.write(self.cfg.dictation_log, trace, audio=original,
                                        rate=self.cfg.target_sample_rate, status="empty_asr", audio_seconds=duration)
                 logger.info("Empty transcription result (audio=%.2fs, infer=%.2fs)", duration, elapsed)
                 self.hud.show("🔇 未辨識到文字", bg="#262638", accent="#95A5A6", auto_hide_ms=1100)
                 return
-
-            if self.cfg.llm_polish_enabled:
-                self.hud.show("✨ AI 校對去贅詞中...", bg="#1E1E2E", accent="#9B59B6")
-            repls = self.hotwords.merged_replacements(self.cfg.custom_replacements)
-            stage = "polish"
-            if trace is not None:
-                trace["raw_text"] = raw_text
-            text, polish_s, used_llm = self.polisher.polish(raw_text, extra_replacements=repls, trace=trace)
 
             self._reviews = [(raw_text, text), *self._reviews[:9]]
             self._record_history(text)
@@ -718,16 +715,12 @@ class VoiceInputApp:
                 else:
                     gain = 1.0
                 wav_path = self._temp_dir / "mic_test.wav"
-                save_wav_16k(audio_16k, wav_path, sample_rate=self.cfg.target_sample_rate)
-                self.hud.show("⚡ 測試辨識中...", bg="#1E1E2E", accent="#F1C40F")
-                prompt_with_hotwords = self.hotwords.build_initial_prompt(self.cfg.initial_prompt)
-                raw_text, elapsed = self.worker.transcribe(wav_path, initial_prompt=prompt_with_hotwords)
-                repls = self.hotwords.merged_replacements(self.cfg.custom_replacements)
-                text, polish_s, _ = self.polisher.polish(raw_text, extra_replacements=repls) if raw_text else ("", 0.0, False)
                 try:
-                    wav_path.unlink()
-                except Exception:
-                    pass
+                    save_wav_16k(audio_16k, wav_path, sample_rate=self.cfg.target_sample_rate)
+                    result = pipeline.process(wav_path, self.cfg, self.worker, self.polisher, self.hotwords)
+                    text, elapsed, polish_s = result.text, result.recognition.seconds, result.polish_seconds
+                finally:
+                    wav_path.unlink(missing_ok=True)
 
                 msg = f"音量 RMS={rms:.4f} (增益 {gain:.1f}x)｜ASR {elapsed:.2f}s / LLM {polish_s:.2f}s\n辨識結果：{text or '（無語音）'}"
                 logger.info("Mic test completed")

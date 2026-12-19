@@ -548,7 +548,8 @@ class LocalLLMPolisher:
             if trace is not None:
                 trace.update(llm_output=out, llm_status="rejected")
             # Guard against hallucinated long answers or empty responses
-            if not out or len(out) > max(int(len(cleaned) * 1.8) + 16, 36):
+            from .pipeline import safe_change
+            if not safe_change(cleaned, out) or len(out) > max(int(len(cleaned) * 1.8) + 16, 36):
                 logger.warning("LLM output rejected by safety guard (in=%d, out=%d)", len(cleaned), len(out))
                 return cleaned, time.perf_counter() - t0, False
 

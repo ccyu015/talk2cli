@@ -23,3 +23,10 @@ LOCAL_NOTES.md
 *.tmp
 dist/
 /diagnostics/
+
+# Local learning and replay data
+/.private/
+/.local-audio-debug
+*.flac
+*.m4a
+*.ogg

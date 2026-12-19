@@ -166,6 +166,7 @@ def main() -> int:
                 )
 
                 pieces: list[str] = []
+                metadata = []
                 for seg in segments:
                     txt = seg.text.strip()
                     if not txt:
@@ -173,6 +174,9 @@ def main() -> int:
                     if seg.no_speech_prob > 0.65 and txt in _SILENCE_HALLUCINATIONS:
                         continue
                     pieces.append(txt)
+                    metadata.append(dict(start=float(seg.start), end=float(seg.end),
+                                         avg_logprob=float(seg.avg_logprob),
+                                         no_speech_prob=float(seg.no_speech_prob)))
 
                 if len(pieces) <= 1:
                     text = "".join(pieces).strip()
@@ -199,6 +203,7 @@ def main() -> int:
                         "id": req_id,
                         "text": text,
                         "elapsed": round(elapsed, 3),
+                        "segments": metadata,
                         "audio_duration": round(float(info.duration), 3),
                         "language": info.language,
                     }
