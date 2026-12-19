@@ -241,6 +241,7 @@ class Features(unittest.TestCase):
             show(root, app, [("f9", "F9")], Image.new("RGBA", (64, 64), "green"))
             panel = root.children["preferences"]
             panel.withdraw()
+            root.update_idletasks()
             def descend(widget):
                 for child in widget.winfo_children():
                     yield child

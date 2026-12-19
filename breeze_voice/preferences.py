@@ -27,7 +27,7 @@ def show(root, app, keys, icon=None):
         window.iconphoto(False, window.mic_icon)
     window.title("Breeze Voice Input  ·  設定中心")
     window.minsize(640, 480)
-    window.geometry("750x560")
+    window.geometry("820x640")
     tabs = ttk.Notebook(window)
     tabs.pack(fill="both", expand=True, padx=16, pady=16)
     review, words, prefs = [ttk.Frame(tabs, padding=14) for _ in range(3)]
@@ -111,11 +111,12 @@ def show(root, app, keys, icon=None):
     window.protocol("WM_DELETE_WINDOW", lambda: window.destroy() if
                     content() == baseline or ask("放棄未儲存的字典變更？") else None)
 
+    label(review, "最近辨識紀錄　·　反白下方編輯框的文字，可用本機千問預覽修正。")
     history = ttk.Combobox(row(review), state="readonly")
     history.pack(fill="x")
     original = tk.StringVar(window)
     ttk.Label(review, textvariable=original, wraplength=600).pack(anchor="w", pady=5)
-    edit = ScrolledText(review, height=4, font=("Microsoft JhengHei UI", 11), undo=True)
+    edit = ScrolledText(review, height=5, exportselection=False, wrap="word", font=("Microsoft JhengHei UI", 11), undo=True)
     edit.pack(fill="both", expand=True)
     actions = row(review)
     tips = tk.StringVar(window)
@@ -167,6 +168,7 @@ def show(root, app, keys, icon=None):
         original.set("辨識原文  " + raw[:150] if raw else "尚無紀錄，完成語音輸入後按「更新紀錄」。")
         edit.delete("1.0", "end")
         edit.insert("1.0", output)
+        edit.edit_reset()
         known, pending = classified_terms(raw, output)
         options = corrections.candidates(raw, app.hotwords.terms(), feedback)
         display(options + known)
@@ -304,6 +306,76 @@ def show(root, app, keys, icon=None):
     button(actions, "比對修正", compare)
     analyze_button = ttk.Button(actions, text="請本機千問分析", command=analyze)
     analyze_button.pack(side="left", padx=(0, 8))
+
+    def preview_selection():
+        from .selection import suggest, LIMIT
+        try:
+            start, end = edit.index("sel.first"), edit.index("sel.last")
+        except tk.TclError:
+            tips.set("請先在編輯框中反白要修正的文字。")
+            return
+        chosen = edit.get(start, end)
+        if not chosen.strip() or len(chosen) > LIMIT:
+            tips.set(f"請選取 1 至 {LIMIT} 個字。")
+            return
+        if app.polisher.is_api_mode or not app.cfg.llm_polish_enabled:
+            tips.set("反白修正只用本機千問，請先切換至本機並啟用 AI 校對。")
+            return
+        if app.recorder.is_recording or app._busy_transcribing:
+            tips.set("請等錄音和辨識完成。")
+            return
+        snapshot = edit.get("1.0", "end-1c")
+        record = history.current(), raw
+        results = queue.Queue()
+        tips.set("本機千問正在校對反白文字…")
+        preview_button.state(["disabled"])
+
+        def work():
+            try:
+                results.put((True, suggest(app.polisher, chosen)))
+            except Exception:
+                results.put((False, None))
+
+        def unchanged():
+            return (window.winfo_exists() and record == (history.current(), raw)
+                    and tuple(map(str, edit.tag_ranges("sel"))) == (start, end)
+                    and snapshot == edit.get("1.0", "end-1c"))
+
+        def poll():
+            if window.master.children.get('preferences') is not window:
+                return
+            if results.empty():
+                window.master.after(100, poll)
+                return
+            preview_button.state(["!disabled"])
+            ok, proposal = results.get()
+            if not unchanged():
+                tips.set("內容已變動，已取消這次建議。")
+            elif not ok:
+                tips.set("本機校對未完成，請確認模型可載入。")
+            elif not proposal:
+                tips.set("建議可能改變數值、否定或重要內容，已保留原文。")
+            elif chosen.strip() == proposal:
+                tips.set("千問沒有修改建議，已保留原文。")
+            else:
+                left = chosen[:len(chosen)-len(chosen.lstrip())]
+                right = chosen[len(chosen.rstrip()):]
+                accepted = messagebox.askyesno(
+                    "反白修正預覽", f"原文\n{chosen}\n\n建議\n{proposal}\n\n只更新編輯框內這一段？",
+                    parent=window, default="no")
+                if accepted and unchanged():
+                    edit.edit_separator()
+                    edit.replace(start, end, left + proposal + right)
+                    edit.edit_separator()
+                    tips.set("已更新選取範圍，可按 Ctrl+Z 復原。請按「複製修正版」取用。")
+                elif window.winfo_exists():
+                    tips.set("未套用這次建議。")
+
+        threading.Thread(target=work, daemon=True, name="breeze-selected-text").start()
+        window.master.after(100, poll)
+
+    preview_button = ttk.Button(actions, text="預覽反白修正", command=preview_selection)
+    preview_button.pack(side="left", padx=(0,8))
     button(actions, "複製修正版", lambda: app._copy_text(edit.get("1.0", "end-1c")))
     bar = row(review)
     def apply_once(copy=False):
@@ -429,3 +501,6 @@ def show(root, app, keys, icon=None):
     bar = row(privacy)
     button(bar, "開啟日誌資料夾", open_folder)
     button(bar, "清除除錯資料…", lambda: apply(clear_logs))
+
+    from .settings_theme import follow
+    follow(window, editor, edit)

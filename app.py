@@ -1300,7 +1300,7 @@ class VoiceInputApp:
 
         return Menu(
             MenuItem(self._status_text(), None, enabled=False),
-            MenuItem("設定中心與個人字典", self._preferences, default=True),
+            MenuItem("設定中心（辨識與學習、個人字典）", self._preferences, default=True),
             MenuItem(vram_label, self._toggle_vram),
             MenuItem(history_label, Menu(*history_items)),
             Menu.SEPARATOR,

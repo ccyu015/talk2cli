@@ -176,3 +176,5 @@ Released under the **MIT License** ([LICENSE](LICENSE)). Built on the following 
 - **ASR Model**: [MediaTek-Research/Breeze-ASR-25](https://huggingface.co/MediaTek-Research/Breeze-ASR-25) (Apache 2.0), CTranslate2 conversion by [SoybeanMilk/faster-whisper-Breeze-ASR-25](https://huggingface.co/SoybeanMilk/faster-whisper-Breeze-ASR-25)
 - **Proofreading LLM**: [Qwen/Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) (Apache 2.0), GGUF by [unsloth/Qwen3.5-4B-GGUF](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF)
 - **Inference Engines**: [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (MIT), [CTranslate2](https://github.com/OpenNMT/CTranslate2) (MIT), [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT)
+
+The settings window follows the Windows app theme. In 辨識與學習, select up to 360 characters in the editor and click 預覽反白修正 with local AI proofreading enabled. Only the selection goes to local Qwen. Check the preview before applying it. Undo with Ctrl+Z or copy your edit before changing records. This action never updates the dictionary or another window.
