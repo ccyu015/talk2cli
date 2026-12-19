@@ -236,7 +236,7 @@ class Features(unittest.TestCase):
                                       asr_backend="local", llm_backend="local")
             path = Path(folder) / "words"
             app.hotwords = HotwordsManager(path)
-            app._reviews = [("扣得斯", "Codex")]
+            app._reviews = [("扣得斯", "Codex", ())]
             from PIL import Image
             show(root, app, [("f9", "F9")], Image.new("RGBA", (64, 64), "green"))
             panel = root.children["preferences"]
@@ -270,7 +270,7 @@ class Features(unittest.TestCase):
             next(w for w in descend(panel) if isinstance(w, tk.ttk.Button)
                  and w["text"] == "修正並加入熱詞").invoke()
             self.assertEqual(path.read_text("utf8"), "Codex\n")
-            app._reviews = [("比較難電跟緊縮的營收", "比較南電跟景碩的營收")]
+            app._reviews = [("比較難電跟緊縮的營收", "比較南電跟景碩的營收", ())]
             show(root, app, [("f9", "F9")])
             boxes = [w for w in descend(panel) if isinstance(w, tk.ttk.Combobox)]
             self.assertIn("景碩", str(boxes[1]["values"]))
@@ -285,7 +285,7 @@ class Features(unittest.TestCase):
             self.assertTrue(any("股價" in w.get("1.0", "end") for w in descend(panel) if isinstance(w, tk.Text)))
             self.assertEqual(path.read_text("utf8"), "Codex\n")
             phrase = "政策緊縮，比較南電跟緊縮的營收"
-            app._reviews = [(phrase, phrase)]
+            app._reviews = [(phrase, phrase, ())]
             next(w for w in descend(panel) if isinstance(w, tk.ttk.Button)
                  and w["text"] == "更新紀錄").invoke()
             next(w for w in descend(panel) if isinstance(w, tk.ttk.Button)
@@ -294,7 +294,7 @@ class Features(unittest.TestCase):
                                 for w in descend(panel) if isinstance(w, tk.Text)))
             self.assertEqual(path.read_text("utf8"), "景碩\nCodex\n")
             sample = "用 codecs 開發程式"
-            app._reviews = [(sample, sample)]
+            app._reviews = [(sample, sample, ())]
             controls = {w["text"]:w for w in descend(panel) if isinstance(w, tk.ttk.Button)}
             controls["更新紀錄"].invoke()
             self.assertIn("Codex", str(boxes[1]["values"]))

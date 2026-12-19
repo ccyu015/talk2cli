@@ -174,14 +174,14 @@ def show(root, app, keys, icon=None):
     def load(event=None):
         nonlocal raw
         ix = history.current()
-        raw, output = entries[ix] if ix >= 0 else ("", "")
+        raw, output, suggested = entries[ix] if ix >= 0 else ("", "", ())
         original.set("辨識原文  " + raw[:150] if raw else "可直接輸入或貼上文字。完成聽寫後按「更新紀錄」。")
         edit.delete("1.0", "end")
         edit.insert("1.0", output)
         edit.edit_reset()
         known, pending = classified_terms(raw, output)
         options = corrections.candidates(raw, app.hotwords.terms(), feedback)
-        display(options + known)
+        display(list(suggested) + options + known)
         count = sum(p not in known for p in pairs)
         if count:
             tips.set(f"待確認 {count} 筆，已校對 {len(known)} 筆。可直接修正並複製，不改字典。")
@@ -193,7 +193,7 @@ def show(root, app, keys, icon=None):
     def refresh():
         entries[:] = app._reviews
         history.set("")
-        history["values"] = [f"{i+1}. {out[:60]}" for i, (_, out) in enumerate(entries)]
+        history["values"] = [f"{i+1}. {out[:60]}" for i, (_, out, _) in enumerate(entries)]
         if entries:
             history.current(0)
         load()
@@ -252,7 +252,8 @@ def show(root, app, keys, icon=None):
                 else:
                     known, pending = classified_terms(raw, edit.get("1.0", "end-1c"))
                     items = [pair for pair in items if pair not in known]
-                    display(items + corrections.candidates(raw, app.hotwords.terms(), feedback) + known)
+                    saved = list(entries[history.current()][2]) if history.current() >= 0 else []
+                    display(items + saved + corrections.candidates(raw, app.hotwords.terms(), feedback) + known)
                     if not items and pending:
                         tips.set("千問沒有新建議，保留依上下文找到的待確認詞。")
                     elif not items and known:

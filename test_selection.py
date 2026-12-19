@@ -52,7 +52,7 @@ class Selection(unittest.TestCase):
         self.app = app = Mock(cfg=AppConfig(),diagnostics=Diagnostics(data/"diagnostics"),
                               hotwords=HotwordsManager(data/"words"),_busy_transcribing=False)
         app.recorder.is_recording = app.polisher.is_api_mode = False
-        app._reviews=[("raw","前文重念後文"),("other","另一筆")]
+        app._reviews=[("raw","前文重念後文",()),("other","另一筆",())]
         show(root,app,[("f9","F9")])
         panel = root.children["preferences"]
         panel.withdraw()
@@ -215,3 +215,18 @@ class Selection(unittest.TestCase):
             self.setUpPanel()
         self.assertLessEqual(self.panel.minsize()[1], 432)
         self.assertIn("780x432+10+8", self.panel.geometry())
+
+    def test_pending_suggestion(self):
+        self.setUpPanel()
+        text = "檢查專案進渡"
+        self.app._reviews = [(text, text, (("進渡", "進度"),))]
+        self.panel.review_latest()
+        self.root.update()
+        self.assertEqual(self.edit.get("1.0", "end-1c"), text)
+        def combos(parent):
+            for child in parent.winfo_children():
+                if isinstance(child, ttk.Combobox):
+                    yield child
+                yield from combos(child)
+        self.assertTrue(any("進渡" in w.get() and "進度" in w.get() for w in combos(self.panel)))
+        self.app._copy_text.assert_not_called()

@@ -19,6 +19,7 @@ class Result:
     polish_seconds: float
     alternative: str = ""
     hold: bool = False
+    suggestions: tuple = ()
 
 
 _NUMBER = r"[\d零〇一二三四五六七八九十百千萬万億亿兆兩两]+"
@@ -81,7 +82,14 @@ def verify(worker, original, path):
 
 
 def process(path, cfg, worker, polisher, words, trace=None, *, original=None, duration=0):
-    result = worker.recognize(path, words.build_initial_prompt(cfg.initial_prompt))
+    from .config import AppConfig
+    prompt = words.build_initial_prompt(cfg.initial_prompt)
+    # Only use the alternate wording for medium-length local clips with hotwords.
+    # Preserve user prompts, API payloads and the separate Qwen ASR path.
+    if (cfg.asr_backend == "local" and 5 <= duration <= 20
+            and cfg.initial_prompt == AppConfig.initial_prompt and words.terms()):
+        prompt = "以下是台灣繁體中文口述內容，包含標點符號。" + words.build_initial_prompt("")
+    result = worker.recognize(path, prompt)
     if trace is not None:
         trace.update(raw_text=result.text, segments=result.segments)
     alternative = ""
@@ -106,10 +114,11 @@ def process(path, cfg, worker, polisher, words, trace=None, *, original=None, du
     if invalid(result.text):
         return Result(result, "", 0., alternative, bool(alternative or result.text))
     replacements = words.merged_replacements(cfg.custom_replacements)
+    suggestions = []
     text, seconds, _ = polisher.polish(result.text, extra_replacements=replacements,
-                                      trace=trace, vocabulary=words.terms())
+                                      trace=trace, vocabulary=words.terms(), suggestions=suggestions)
     hold = bool(alternative and (digits(result.text) or digits(alternative)
                 or not safe_change(result.text, alternative)
                 or not safe_change(alternative, result.text)))
     hold = hold or (second_failed and bool(protected_tokens(result.text)))
-    return Result(result, text, seconds, alternative, hold)
+    return Result(result, text, seconds, alternative, hold, tuple(suggestions))

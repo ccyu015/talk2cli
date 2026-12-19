@@ -497,6 +497,7 @@ class LocalLLMPolisher:
         extra_replacements: dict[str, str] | None = None,
         trace: dict | None = None,
         vocabulary=(),
+        suggestions=None,
     ) -> tuple[str, float, bool]:
         """Run Layer-1 rules + optional Layer-2 LLM polishing.
 
@@ -519,6 +520,7 @@ class LocalLLMPolisher:
             return cleaned, 0., False
 
         from . import corrections
+        semantic = False
         limited = not self.cfg.full_rewrite
         unit = corrections.repeated_unit(cleaned) if limited else None
         if not _needs_llm_polish(unit or cleaned):
@@ -531,16 +533,27 @@ class LocalLLMPolisher:
                 if trace is not None:
                     trace["feedback_applied"] = True
             if not pairs:
-                return cleaned, 0., False
+                semantic = (suggestions is not None and not unit and previous == fragment
+                            and self.cfg.llm_backend == "local" and self.is_loaded
+                            and 24 <= len(cleaned) <= 360
+                            and len(re.findall(r"[一-鿿]", cleaned)) >= 16)
+                if not semantic:
+                    return cleaned, 0., False
         t0 = time.perf_counter()
         if trace is not None:
             trace["llm_status"] = "fallback"
         from .context_terms import polish_messages
-        messages = (corrections.messages(fragment, pairs) if limited else
+        messages = (corrections.semantic_messages(cleaned) if semantic else
+                    corrections.messages(fragment, pairs) if limited else
                     polish_messages(cleaned, _FEW_SHOT_MESSAGES))
         max_tokens = max(48, min(384, int(len(cleaned) * 2.2) + 24))
 
+        if semantic:
+            max_tokens = 144
+            timeout_s = min(timeout_s, 2.0)
         if self.is_api_mode:
+            if semantic:
+                return cleaned, 0., False
             api_key = self._resolve_api_key()
             base_url = str(getattr(self.cfg, "llm_api_base_url", "") or "").strip().rstrip("/")
             model_name = str(getattr(self.cfg, "llm_api_model", "gemini-2.5-flash-lite") or "gemini-2.5-flash-lite").strip()
@@ -560,16 +573,16 @@ class LocalLLMPolisher:
             if api_key:
                 headers["Authorization"] = f"Bearer {api_key}"
         else:
-            if not self.wait_until_ready(timeout=45.0):
+            if not semantic and not self.wait_until_ready(timeout=45.0):
                 logger.warning("LLM polisher unavailable (%s); returning rule-cleaned text.", self._last_error)
                 return cleaned, 0.0, False
             endpoint = f"{self.base_url}/v1/chat/completions"
             payload_obj = {
                 "model": "qwen3.5-4b",
                 "messages": messages,
-                "temperature": 0.05,
+                "temperature": 0 if semantic else 0.05,
                 "top_p": 0.9,
-                "repeat_penalty": 1.05,
+                "repeat_penalty": 1.0 if semantic else 1.05,
                 "max_tokens": max_tokens,
                 "stream": False,
             }
@@ -588,6 +601,12 @@ class LocalLLMPolisher:
                 out = out[1:-1].strip()
             if trace is not None:
                 trace.update(llm_output=out, llm_status="rejected")
+            if semantic:
+                if data["choices"][0].get("finish_reason") != "length":
+                    suggestions.extend(corrections.semantic_options(cleaned, out, vocabulary, raw_text))
+                if trace is not None:
+                    trace["llm_status"] = "suggested" if suggestions else "unchanged"
+                return cleaned, time.perf_counter()-t0, False
             if limited:
                 revised = corrections.apply_ids(fragment, pairs, out)
                 if unit:

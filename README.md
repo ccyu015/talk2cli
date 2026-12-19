@@ -180,3 +180,5 @@ Released under the **MIT License** ([LICENSE](LICENSE)). Built on the following 
 The settings window follows the Windows app theme. In 辨識與學習, select up to 360 characters in the editor and click 預覽反白修正 with local AI proofreading enabled. Only the selection goes to local Qwen. Check the preview before applying it. Undo with Ctrl+Z or copy your edit before changing records. This action never updates the dictionary or another window.
 
 With AI proofreading enabled, local pause cleanup runs even when no candidate needs model review. Selection previews use a context-based draft before local inference. Include relevant context when selecting ambiguous terms. Check numeric changes in the preview before accepting.
+
+For 5–20 second local Breeze recordings with hotwords and the stock prompt, the recognizer uses a dictation-oriented prompt. In conservative mode a ready local Qwen model may suggest additional homophones for medium-length Chinese text without existing corrections. These appear in 辨識與學習 for review only. The optional local transcript log can include model suggestions.

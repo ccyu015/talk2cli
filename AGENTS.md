@@ -37,3 +37,5 @@ Alpha.3 由 context_terms.py 定位子句、feedback.py 管理私有語境選擇
 設定中心及反白確認框先隱藏完成配色與排版再顯示，使用 ttk 捲軸。保守校對僅在啟用時清理明顯停頓，skipped 仍可能已清理。test_scoped_preview.py 驗證整組詞、通訊 REG、拒絕與數字邊界。selection.preview_draft 僅供人工預覽，不得接入自動貼上。已用本機模型驗證部分逐字稿，仍需真實桌面觀察開窗閃白與不同縮放。
 
 設定中心按游標所在螢幕工作區置中，預覽框使用父視窗螢幕。用已選取字數確認 Tk 選區，未驗證實際輸入法組字外觀。公司名和政策方向需混合語境測試，勿自動變更警方等主詞。技術詞大小寫須排除路徑、識別字。
+
+本機 Breeze 的提示詞分流位於 pipeline.process，保留自訂提示及其他後端。保守模式額外語意檢查只用就緒的本機千問，不與既有候選重複呼叫。Result.suggestions 與 _reviews 第三欄只供人工審核，不傳給 apply_ids。執行 unittest discover，含 test_semantic.py 與 Tk 測試。已做本機音檔提示對照與端到端辨識校對回放，未實測真實桌面貼上及泛化準確率。

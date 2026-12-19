@@ -677,7 +677,7 @@ class VoiceInputApp:
                 self.hud.show("🔇 未辨識到文字", bg="#262638", accent="#95A5A6", auto_hide_ms=1100)
                 return
 
-            self._reviews = [(raw_text, text), *self._reviews[:9]]
+            self._reviews = [(raw_text, text, result.suggestions), *self._reviews[:9]]
             self._record_history(text)
             output_text = text + (" " if self.cfg.trailing_space else "")
             stage = "paste"
@@ -702,6 +702,8 @@ class VoiceInputApp:
                 self.hud.show("視窗已切換，未貼上。請從系統匣取回文字", auto_hide_ms=3200)
             elif result.alternative and paste_res.ok:
                 self.hud.show("已貼上主結果，最近紀錄另有千問候選", auto_hide_ms=3000)
+            elif result.suggestions and paste_res.ok:
+                self.hud.show(f"已貼上，辨識與學習有 {len(result.suggestions)} 筆待確認", auto_hide_ms=2600)
             elif paste_res.uac_blocked:
                 self.hud.show(
                     "🔒 目標視窗為系統管理員權限，文字已複製請按 Ctrl+V 貼上",
