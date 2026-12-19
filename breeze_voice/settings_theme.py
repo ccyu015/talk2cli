@@ -119,11 +119,50 @@ def scrolled_text(parent, **options):
     return text
 
 
-def reveal(window):
+def _work_area(window):
+    """Use the cursor monitor for settings and the parent monitor for previews."""
+    from ctypes import wintypes as wt
+
+    class MonitorInfo(ctypes.Structure):
+        _fields_ = [("size", wt.DWORD), ("screen", wt.RECT),
+                    ("work", wt.RECT), ("flags", wt.DWORD)]
+
+    try:
+        api = ctypes.windll.user32
+        parent = window.master
+        if isinstance(parent, tk.Toplevel) and parent.winfo_viewable():
+            x = parent.winfo_rootx() + parent.winfo_width() // 2
+            y = parent.winfo_rooty() + parent.winfo_height() // 2
+        else:
+            x, y = window.winfo_pointerxy()
+        monitor = api.MonitorFromPoint
+        monitor.restype = wt.HANDLE
+        info = MonitorInfo()
+        info.size = ctypes.sizeof(info)
+        if api.GetMonitorInfoW(wt.HANDLE(monitor(wt.POINT(x, y), 2)), ctypes.byref(info)):
+            r = info.work
+            return r.left, r.top, r.right, r.bottom
+    except (AttributeError, OSError, tk.TclError):
+        pass
+    return 0, 0, window.winfo_screenwidth(), window.winfo_screenheight()
+
+
+def reveal(window, size=None):
     # Tk creates the native window frame during idle layout. Apply the
     # titlebar color to that frame before making the window visible.
     window.update_idletasks()
     _titlebar(window, window.dark_mode)
+    if window.state() == "withdrawn":
+        left, top, right, bottom = _work_area(window)
+        width, height = size or (window.winfo_reqwidth(), window.winfo_reqheight())
+        width = max(1, min(width, right - left - 20))
+        height = max(1, min(height, bottom - top - 48))
+        min_w, min_h = window.minsize()
+        window.minsize(min(width, min_w), min(height, min_h))
+        x = left + (right - left - width) // 2
+        y = top + (bottom - top - height - 32) // 2
+        window.geometry(f"{width}x{height}+{x}+{y}")
+        window.update_idletasks()
     window.deiconify()
 
 

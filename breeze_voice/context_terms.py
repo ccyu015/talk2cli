@@ -123,6 +123,14 @@ def _program(part, hit):
 
 
 _RULES = (
+    (r"亞航", "央行",
+     lambda part, hit: part[hit.end():].startswith("貨幣政策")
+     and not re.search(r"航空|航班|機票|航線|機場|航運|亞航股價|亞航營收", part)),
+    (r"景碩", "緊縮",
+     lambda part, hit: part[:hit.start()].endswith(("央行貨幣政策", "亞航貨幣政策"))
+     and re.match(r"(?:對|將對|可能對|會對).{1,16}(?:影響|衝擊|效應)", part[hit.end():])
+     and not re.search(r"(?:因為|由於|受|隨著|考量|面對|在).{0,6}貨幣政策$", part[:hit.start()])),
+    (r"難定義(?:與)?(?:景碩|景說|緊縮)", "南電與景碩", _company_pair),
     (r"(?:能點|難電|難念|南電) *[於與跟和] *(?:僅說|景說)", "南電與景碩", _company_pair),
     (r"城市", "程式", _program),
     (r"版白", "反白", lambda part, hit: part[:hit.start()].endswith("預覽")

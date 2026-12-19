@@ -187,6 +187,21 @@ def clean_asr_rules(
     s = _SPACED_DIGITS_PATTERN.sub(_format_spaced_digits, s)
     # 2. Fix common technical acronyms
     s = _ACRONYM_PATTERN.sub(lambda m: _ACRONYM_MAP[m.group(1).lower()], s)
+    # Keep original offsets so clause separators cannot hide path punctuation.
+    from .context_terms import clauses
+    if "codex" in s or "rag" in s:
+        chars = list(s)
+        for start, part in clauses(s):
+            for hit in re.finditer(r"codex|rag", part):
+                a, b = start + hit.start(), start + hit.end()
+                edges = s[max(0, a-1):a] + s[b:b+1]
+                if re.search(r"[a-zA-Z0-9_./\\@#-]", edges):
+                    continue
+                if hit.group() == "codex" and re.search(r"開發|程式|軟體|腳本|寫碼", part):
+                    chars[a:b] = "Codex"
+                elif hit.group() == "rag" and re.search(r"檢索|向量|論文|知識庫|3 *G *P *P|文件問答", part, re.I):
+                    chars[a:b] = "RAG"
+        s = "".join(chars)
     # 3. Apply user custom replacements
     if custom_replacements:
         for src, dst in custom_replacements.items():

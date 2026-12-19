@@ -191,3 +191,27 @@ class Selection(unittest.TestCase):
             self.wait()
             self.assertEqual(confirm.call_count, int(during_dialog))
             self.assertEqual(edit.get("1.0", "end-1c"), "前文重念後文重念")
+
+    def test_center_and_selection(self):
+        with patch("breeze_voice.settings_theme._work_area", return_value=(0, 0, 1440, 900)):
+            self.setUpPanel()
+        self.assertIn("+310+114", self.panel.geometry())
+        settings_theme.apply(self.panel, True)
+        self.edit.tag_add("sel", "1.0", "1.2")
+        self.root.update()
+        self.assertEqual(self.edit.tag_cget("sel", "background"), "#255e9d")
+        def labels(parent):
+            for child in parent.winfo_children():
+                if isinstance(child, ttk.Label):
+                    yield child["text"]
+                yield from labels(child)
+        self.assertIn("已選取 2 字", list(labels(self.panel)))
+        self.edit.tag_remove("sel", "1.0", "end")
+        self.root.update()
+        self.assertNotIn("已選取 2 字", list(labels(self.panel)))
+
+    def test_small_work_area(self):
+        with patch("breeze_voice.settings_theme._work_area", return_value=(0, 0, 800, 480)):
+            self.setUpPanel()
+        self.assertLessEqual(self.panel.minsize()[1], 432)
+        self.assertIn("780x432+10+8", self.panel.geometry())

@@ -40,7 +40,15 @@ def preview_draft(selected, blocked=()):
         if start >= cursor:
             parts.extend((selected[cursor:start], target))
             cursor = end
-    return "".join(parts) + selected[cursor:]
+    draft = "".join(parts) + selected[cursor:]
+    # A change of speaker is never eligible for automatic dictation.
+    if (("警方", "請幫我") not in blocked and re.match(
+            r"^警方(?:比較|對比|分析|查詢)南電與景碩", draft)
+            and re.match(r"^警方(?:比較|對比|分析|查詢)難定義", selected)
+            and "央行貨幣政策緊縮" in draft and "兩家公司" in draft
+            and not re.search(r"調查|案件|犯罪|詐騙|偵查|檢方|檢警", draft)):
+        draft = "請幫我" + draft[2:]
+    return draft
 
 
 def suggest(model, selected):
@@ -67,7 +75,7 @@ def suggest(model, selected):
     # A free-form rewrite must not undo a scoped term or change protected contexts.
     if any(draft.count(a) > proposal.count(a) for a, _ in blocked):
         return draft.strip()
-    for phrase in ("REG", "花園去蟲", "政策緊縮", "貨幣緊縮", "花園除蟲", "千萬不要", "南電", "景碩",
+    for phrase in ("央行", "REG", "花園去蟲", "政策緊縮", "貨幣緊縮", "花園除蟲", "千萬不要", "南電", "景碩",
                    "Codex", "RAG", "GitHub", "3GPP", "反白修正", "程式"):
         if draft.count(phrase) > proposal.count(phrase):
             return draft.strip()

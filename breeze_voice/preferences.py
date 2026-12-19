@@ -18,7 +18,7 @@ def show(root, app, keys, icon=None):
         dark = prefers_dark()
         if window.dark_mode != dark:
             apply_theme(window, dark)
-        reveal(window)
+        reveal(window, (820, 640))
         window.lift()
         window.focus_force()
         window.review_latest()
@@ -31,7 +31,6 @@ def show(root, app, keys, icon=None):
         window.iconphoto(False, window.mic_icon)
     window.title("Breeze Voice Input  ·  設定中心")
     window.minsize(640, 480)
-    window.geometry("820x640")
     tabs = ttk.Notebook(window)
     tabs.pack(fill="both", expand=True, padx=16, pady=16)
     review, words, prefs = [ttk.Frame(tabs, padding=14) for _ in range(3)]
@@ -114,12 +113,21 @@ def show(root, app, keys, icon=None):
     window.protocol("WM_DELETE_WINDOW", lambda: window.destroy() if
                     content() == baseline or ask("放棄未儲存的字典變更？") else None)
 
-    label(review, "最近辨識紀錄　·　反白下方編輯框的文字，可用本機千問預覽修正。")
+    heading = row(review)
+    ttk.Label(heading, text="最近辨識紀錄　·　反白下方文字，可用本機千問預覽修正。").pack(side="left")
+    selection_status = ttk.Label(heading)
+    selection_status.pack(side="right")
     history = ttk.Combobox(row(review), state="readonly")
     history.pack(fill="x")
     original = tk.StringVar(window)
     ttk.Label(review, textvariable=original, wraplength=600).pack(anchor="w", pady=5)
     edit = scrolled_text(review, height=5, exportselection=False, wrap="word", font=("Microsoft JhengHei UI", 11), undo=True)
+    def selection_changed(event):
+        span = edit.tag_ranges("sel")
+        count = len(edit.get(*span)) if span else 0
+        selection_status.configure(text=f"已選取 {count} 字" if count else "")
+
+    edit.bind("<<Selection>>", selection_changed, add="+")
     actions = row(review)
     tips = tk.StringVar(window)
     ttk.Label(review, textvariable=tips).pack(anchor="w")
@@ -167,7 +175,7 @@ def show(root, app, keys, icon=None):
         nonlocal raw
         ix = history.current()
         raw, output = entries[ix] if ix >= 0 else ("", "")
-        original.set("辨識原文  " + raw[:150] if raw else "尚無紀錄，完成語音輸入後按「更新紀錄」。")
+        original.set("辨識原文  " + raw[:150] if raw else "可直接輸入或貼上文字。完成聽寫後按「更新紀錄」。")
         edit.delete("1.0", "end")
         edit.insert("1.0", output)
         edit.edit_reset()
@@ -193,7 +201,7 @@ def show(root, app, keys, icon=None):
     def review_latest():
         tabs.select(review)
         if entries != app._reviews:
-            if entries and edit.get("1.0", "end-1c") != entries[history.current()][1]:
+            if edit.get("1.0", "end-1c") != (entries[history.current()][1] if entries else ""):
                 tips.set("有新紀錄。請先複製修正版，再按更新紀錄。")
             else:
                 refresh()
@@ -509,4 +517,4 @@ def show(root, app, keys, icon=None):
     button(bar, "清除除錯資料…", lambda: apply(clear_logs))
 
     follow(window, editor, edit)
-    reveal(window)
+    reveal(window, (820, 640))

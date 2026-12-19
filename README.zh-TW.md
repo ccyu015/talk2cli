@@ -202,3 +202,5 @@ Copy-Item hotwords.example.txt hotwords.txt
 - **推論引擎**：[faster-whisper](https://github.com/SYSTRAN/faster-whisper)（MIT）、[CTranslate2](https://github.com/OpenNMT/CTranslate2)（MIT）、[llama.cpp](https://github.com/ggml-org/llama.cpp)（MIT）
 
 啟用 AI 校對後，保守模式會先清理明顯的「呃」停頓，再判斷是否需要模型複核。日誌中的 skipped 表示沒有呼叫校對模型，仍可能已套用本機規則。反白預覽會先依所選文字建立語境草稿，再交由本機千問複核。涉及數字的近音詞（例如開發情境下的「G 二」）請連同相關上下文反白，確認建議再套用。保守模式不會自行刪除這類數字。
+
+設定中心開啟時會在游標所在螢幕置中。編輯區出現「已選取」字數後即可預覽反白修正。若仍在中文輸入法組字，請先完成組字再選取文字。

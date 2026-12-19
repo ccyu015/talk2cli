@@ -75,3 +75,22 @@ class ScopedPreview(unittest.TestCase):
                                ("3GPP 的 CCE 與 REG", "3GPP 的 CCE 與 RAG")]:
             send.return_value = io.BytesIO(json.dumps({"choices":[{"message":{"content":output}}]}).encode())
             self.assertEqual(selection.suggest(model, source), source)
+
+    def test_policy_and_company(self):
+        raw = "對比難定義景碩近兩季股價以及亞航貨幣政策景碩對產業的影響"
+        expected = "對比南電與景碩近兩季股價以及央行貨幣政策緊縮對產業的影響"
+        self.assertEqual(selection.preview_draft(raw), expected)
+        fragment, pairs = c.prepare(raw, [])
+        self.assertEqual(c.apply_ids(fragment, pairs, "[1,2,3]"), expected)
+        for text in ("談到央行貨幣政策景碩將對股東作出說明",
+                     "警方查詢南電與景碩的財報，研判央行貨幣政策緊縮是否影響兩家公司的股價",
+                     "警方調查亞航與景碩", "受到央行貨幣政策景碩對獲利保守",
+                     "比較難定義景碩的做法", "亞航航班取消", "警方比較南電與景碩的股價"):
+            self.assertEqual(selection.preview_draft(text), text)
+
+    def test_casing(self):
+        from breeze_voice.text_polisher import clean_asr_rules
+        self.assertEqual(clean_asr_rules("用 codex 開發軟體，透過 rag 檢索資料"),
+                         "用 Codex 開發軟體，透過 RAG 檢索資料")
+        for example in ("程式用 .codex 開發", r"向量索引 C:\\rag\\index", "a wet rag", "程式 my_codex", "檢索 rag_model", "開發 /codex/bin"):
+            self.assertEqual(clean_asr_rules(example), example)
