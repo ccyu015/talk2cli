@@ -34,3 +34,45 @@ class Safety(unittest.TestCase):
         for text,a,b in [("南京的天氣","南京","南電"),("央行政策緊縮","緊縮","景碩"),
                          ("ARM Cortex 處理器","Cortex","Codex"),("花園去蟲","去蟲","去重")]:
             self.assertEqual(allowed(text, [(a,b)]),[])
+
+    def test_second_pass(self):
+        from unittest.mock import Mock
+        from breeze_voice.pipeline import Recognition, process
+        from breeze_voice.config import AppConfig
+        worker, polish, words = Mock(), Mock(), Mock()
+        cfg = AppConfig(second_pass=True)
+        polish.polish.return_value = ("81",0,False)
+        def check(a,b,backend="local"):
+            worker.reset_mock()
+            worker.recognize.side_effect = [Recognition(a,1,backend),Recognition(b,2,"qwen_asr")]
+            return process(None,cfg,worker,polish,words)
+        self.assertTrue(check("81","82").hold)
+        self.assertFalse(check("81","八一").hold)
+        self.assertTrue(check("","候選").hold)
+        self.assertTrue(check("<asr_text>","").hold)
+        self.assertFalse(check("81","83","gemini").hold)
+        worker.recognize.assert_called_once()
+        cfg.second_pass=False
+        self.assertFalse(check("81","82").hold)
+        worker.recognize.assert_called_once()
+
+    def test_conflict_does_not_paste_or_save_audio(self):
+        import app
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import Mock, patch
+        from breeze_voice.pipeline import Result, Recognition
+        target = Mock()
+        target.cfg = app.AppConfig(second_pass=True, dictation_log=True)
+        target.worker.is_api_mode = False
+        target._audio_this_clip = False
+        target._log_this_clip = True
+        result = Result(Recognition("76", 1., "local"), "76", 0., "78", True)
+        with tempfile.TemporaryDirectory() as d, patch.object(app, "save_wav_16k"), patch.object(
+                app.pipeline, "process", return_value=result), patch.object(app, "paste_text_at_cursor") as paste:
+            target._temp_dir = Path(d)
+            app.VoiceInputApp._transcribe_and_paste(target, None, 2, object(), .1, .2, 1)
+            paste.assert_not_called()
+            self.assertEqual(target._record_history.call_count, 2)
+            self.assertIsNone(target.diagnostics.write.call_args.kwargs["audio"])
+            self.assertEqual(target.diagnostics.write.call_args.kwargs["status"], "review")

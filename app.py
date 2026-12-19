@@ -371,7 +371,9 @@ class ASRWorkerManager:
         result = self.recognize(wav_path, initial_prompt)
         return result.text, result.seconds
 
-    def recognize(self, wav_path, initial_prompt=None):
+    def recognize(self, wav_path, initial_prompt=None, *, verify=False):
+        if verify and self.backend != "local":
+            raise RuntimeError("Verification requires local Breeze")
         prompt = initial_prompt if initial_prompt is not None else self.cfg.initial_prompt
         if self.backend == "openai_compatible":
             text, elapsed = transcribe_via_openai_compatible(
@@ -407,6 +409,7 @@ class ASRWorkerManager:
             req_id = self._req_counter
             payload = {
                 "cmd": "transcribe",
+                "verify": verify,
                 "id": req_id,
                 "wav_path": str(wav_path),
                 "language": self.cfg.language,
@@ -427,7 +430,7 @@ class ASRWorkerManager:
             self._last_used = time.monotonic()
 
             if resp.get("event") == "result":
-                return pipeline.Recognition(str(resp["text"]), float(resp["elapsed"]), self.backend, tuple(resp.get("segments", ())))
+                return pipeline.Recognition(str(resp["text"]), float(resp["elapsed"]), "qwen_asr" if verify else self.backend, tuple(resp.get("segments", ())))
             raise RuntimeError(resp.get("error", "未知辨識錯誤"))
 
 
@@ -601,7 +604,8 @@ class VoiceInputApp:
             self._refresh_tray()
             return
 
-        original = audio_16k.copy() if self._audio_this_clip else None
+        need_check = self.cfg.second_pass and self.worker.backend == "local"
+        original = audio_16k.copy() if self._audio_this_clip or need_check else None
         gain = 1.0
         if self.cfg.auto_gain and self.worker.backend != "qwen_asr":
             audio_16k, gain = normalize_audio(audio_16k)
@@ -635,11 +639,22 @@ class VoiceInputApp:
                 self.hud.show("⚡ Breeze-ASR-25 辨識中...", bg="#1E1E2E", accent="#F1C40F")
 
             stage = "pipeline"
-            result = pipeline.process(wav_path, self.cfg, self.worker, self.polisher, self.hotwords, trace)
+            result = pipeline.process(wav_path, self.cfg, self.worker, self.polisher, self.hotwords,
+                                      trace, original=original, duration=duration)
+            if result.alternative:
+                self._record_history(result.alternative)
+            if result.hold:
+                if result.text:
+                    self._record_history(result.text)
+                self.diagnostics.write(self.cfg.dictation_log, trace,
+                                       audio=original if self._audio_this_clip else None,
+                                       rate=self.cfg.target_sample_rate, status="review", audio_seconds=duration)
+                self.hud.show("辨識待核對，未貼上。請查看最近紀錄", auto_hide_ms=3500)
+                return
             raw_text, elapsed = result.recognition.text, result.recognition.seconds
             text, polish_s = result.text, result.polish_seconds
             if not raw_text:
-                self.diagnostics.write(self.cfg.dictation_log, trace, audio=original,
+                self.diagnostics.write(self.cfg.dictation_log, trace, audio=original if self._audio_this_clip else None,
                                        rate=self.cfg.target_sample_rate, status="empty_asr", audio_seconds=duration)
                 logger.info("Empty transcription result (audio=%.2fs, infer=%.2fs)", duration, elapsed)
                 self.hud.show("🔇 未辨識到文字", bg="#262638", accent="#95A5A6", auto_hide_ms=1100)
@@ -659,7 +674,7 @@ class VoiceInputApp:
                 smart_terminal_paste=self.cfg.smart_terminal_paste,
             )
             self.diagnostics.write(
-                self.cfg.dictation_log, trace, audio=original, rate=self.cfg.target_sample_rate,
+                self.cfg.dictation_log, trace, audio=original if self._audio_this_clip else None, rate=self.cfg.target_sample_rate,
                 paste_method=paste_res.method,
                 paste_ok=paste_res.ok, asr_backend=self.cfg.asr_backend, llm_backend=self.cfg.llm_backend,
                 audio_seconds=duration, asr_seconds=elapsed, llm_seconds=polish_s,
@@ -668,6 +683,8 @@ class VoiceInputApp:
             logger.info("Transcribed audio=%.2fs asr=%.2fs llm=%.2fs paste=%s", duration, elapsed, polish_s, paste_res.method)
             if paste_res.method == "focus_changed":
                 self.hud.show("視窗已切換，未貼上。請從系統匣取回文字", auto_hide_ms=3200)
+            elif result.alternative and paste_res.ok:
+                self.hud.show("已貼上主結果，最近紀錄另有千問候選", auto_hide_ms=3000)
             elif paste_res.uac_blocked:
                 self.hud.show(
                     "🔒 目標視窗為系統管理員權限，文字已複製請按 Ctrl+V 貼上",
@@ -678,16 +695,16 @@ class VoiceInputApp:
             else:
                 preview = text if len(text) <= 24 else text[:23] + "…"
                 self.hud.show(f"✅ {preview}", bg="#162920", accent="#2ECC71", auto_hide_ms=1200)
-            if int(self.cfg.idle_unload_minutes or 0) == -1:
-                self.worker.unload_vram()
-                self.polisher.unload_vram()
         except Exception as exc:
-            self.diagnostics.write(self.cfg.dictation_log, trace, audio=original,
+            self.diagnostics.write(self.cfg.dictation_log, trace, audio=original if self._audio_this_clip else None,
                                    rate=self.cfg.target_sample_rate, status="failed", stage=stage,
                                    error=type(exc).__name__, audio_seconds=duration)
             logger.error("Transcription failed: %s", type(exc).__name__)
             self.hud.show(f"⚠️ 辨識失敗：{exc}", bg="#3B1D1D", accent="#E67E22", auto_hide_ms=3000)
         finally:
+            if int(self.cfg.idle_unload_minutes or 0) == -1:
+                self.worker.unload_vram()
+                self.polisher.unload_vram()
             self._busy_transcribing = False
             try:
                 if wav_path.exists():
@@ -710,6 +727,7 @@ class VoiceInputApp:
                 audio_16k, duration, rms = self.recorder.stop()
                 self._beep(520, 70)
 
+                original = audio_16k.copy() if self.cfg.second_pass else None
                 if self.cfg.auto_gain and self.worker.backend != "qwen_asr":
                     audio_16k, gain = normalize_audio(audio_16k)
                 else:
@@ -717,7 +735,8 @@ class VoiceInputApp:
                 wav_path = self._temp_dir / "mic_test.wav"
                 try:
                     save_wav_16k(audio_16k, wav_path, sample_rate=self.cfg.target_sample_rate)
-                    result = pipeline.process(wav_path, self.cfg, self.worker, self.polisher, self.hotwords)
+                    result = pipeline.process(wav_path, self.cfg, self.worker, self.polisher, self.hotwords,
+                                              original=original, duration=duration)
                     text, elapsed, polish_s = result.text, result.recognition.seconds, result.polish_seconds
                 finally:
                     wav_path.unlink(missing_ok=True)
@@ -932,9 +951,9 @@ class VoiceInputApp:
 
     def _toggle_bool_setting(self, field: str):
         def _handler(icon=None, item=None) -> None:
-            if field == "qwen_asr_hotwords":
+            if field in ("qwen_asr_hotwords", "second_pass"):
                 if self._busy_transcribing or self.recorder.is_recording or self.worker.state == "loading":
-                    self.hud.show("請稍後再切換熱詞", auto_hide_ms=1600)
+                    self.hud.show("請稍後再切換辨識選項", auto_hide_ms=1600)
                     return
                 self.worker.unload_vram()
             new_val = not bool(getattr(self.cfg, field))
@@ -1182,6 +1201,9 @@ class VoiceInputApp:
                 checked=lambda item: self.cfg.qwen_asr_hotwords,
                 visible=lambda item: self.worker.backend == "qwen_asr",
             ),
+            MenuItem("Breeze 可疑結果用千問複核", self._toggle_bool_setting("second_pass"),
+                     checked=lambda item: self.cfg.second_pass,
+                     visible=lambda item: self.worker.backend == "local" and qwen_speech.available()),
             MenuItem(
                 "✨ 啟用 AI 校對",
                 self._toggle_bool_setting("llm_polish_enabled"),

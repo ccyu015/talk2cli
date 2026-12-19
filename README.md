@@ -19,7 +19,7 @@ Press a global hotkey to speak, then automatically transcribe, clean up, and pas
 ## Features
 
 - **Pluggable Local or Cloud ASR**: Defaults to local `faster-whisper` + MediaTek Research's **`Breeze-ASR-25`** (CTranslate2 `int8_float16` CUDA), or switch independently to **OpenAI / Groq Whisper API** or **Google Gemini Audio API** (0 MB VRAM).
-- **Pluggable Local or Cloud Proofreading**: Defaults to local **`Qwen3.5-4B (Q4_K_M)`** via `llama.cpp` (CUDA 12.4) to remove fillers, fix obvious typos, add punctuation, and filter stray Simplified characters—or switch independently to any OpenAI-compatible API (Gemini, OpenAI, Groq, Ollama).
+- **Pluggable Local or Cloud Proofreading**: Defaults to local **`Qwen3.5-4B (Q4_K_M)`** via `llama.cpp` (CUDA 12.4) to select bounded corrections, with optional full rewriting—or switch independently to any OpenAI-compatible API (Gemini, OpenAI, Groq, Ollama).
 - **Full VRAM Reclamation**: Starts at **0 MB VRAM**; loads models on first use, unloads after 5 minutes idle, or unloads immediately from the system tray.
 - **Live Mic Sync, Waveform HUD & 3 Modes**: Auto-follows your Windows default mic, shows a live symmetric audio waveform pill while recording, and supports **Toggle**, **Hold (Push-to-Talk)**, **Auto-Stop**, **`Esc` to cancel**, and a 180s runaway-recording safety limit.
 - **Clipboard Restore, Smart Terminal Paste & History**: Restores your original clipboard (without polluting `Win+V`), auto-detects terminals (`Ctrl+Shift+V` / `Shift+Insert`), detects elevated UAC windows safely, keeps a **Recent 10 History** tray menu, and supports hot-reloaded `hotwords.txt`.
@@ -72,6 +72,10 @@ Copy-Item hotwords.example.txt hotwords.txt
 After setup, run `.\.venv\Scripts\python.exe scripts\install_qwen_asr.py` in the project directory and restart. This downloads the CPU runtime and a [Qwen3-ASR 0.6B INT8 model](https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models) (~0.9 GB). Select it under 模型與校對 → 語音辨識後端. Breeze remains the default. Qwen3-ASR skips automatic gain and uses CPU even when text polishing uses GPU. Its optional vocabulary hints are off initially. Fixed replacements still apply. Recordings over 25 seconds are split near quiet points, which can cut words. Verify numbers and names before sending.
 
 ## 2. Usage
+
+Update requirements.txt dependencies in the project virtual environment before restarting. By default the model selects validated edits only. Enable full rewriting separately for filler removal. Local Breeze users with Qwen3-ASR installed can enable optional verification. Check tray history when conflicting results prevent paste. If verification fails the primary result may still be used.
+
+Explicit feedback saves term pairs, topic categories and counts in .private/feedback.json until cleared in the review window. Clearing diagnostics leaves this data and private replay manifests intact. Cloud ASR receives audio when selected. Cloud proofreading can receive text and proposed corrections. Manual copies may enter Windows clipboard history.
 
 - **Default Hotkey**: **`Right Alt`** (switchable in tray to `F9`, `F8`, `CapsLock`, `Ctrl + Win`, `Right Ctrl`). Press **`Esc`** while recording to cancel immediately without transcribing or pasting.
 - **Recording Modes** (switchable in tray):

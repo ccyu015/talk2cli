@@ -29,9 +29,13 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("backend", choices=["local", "qwen_asr"])
     parser.add_argument("--polish", action="store_true")
+    parser.add_argument("--verify", action="store_true")
     args = parser.parse_args()
+    if args.verify and args.backend != "local":
+        parser.error("--verify requires local Breeze")
     cfg = load_config()
     cfg.asr_backend = args.backend
+    cfg.second_pass = args.verify
     cfg.llm_backend = "local"
     if args.polish:
         import socket
@@ -44,6 +48,7 @@ def main():
     worker = ASRWorkerManager(cfg, lambda: None)
     model = LocalLLMPolisher(cfg, lambda: None)
     times = []
+    checked = held = failed = 0
     total = raw_ok = final_ok = lost = 0
     try:
         worker.start_async()
@@ -60,13 +65,21 @@ def main():
                 path = ROOT/"diagnostics"/name
                 if not path.is_file() or path.is_symlink():
                     raise ValueError("Missing or expired recording")
+                original = None
+                with wave.open(str(path)) as wav:
+                    duration = wav.getnframes()/wav.getframerate()
                 if cfg.auto_gain and args.backend == "local":
                     with wave.open(str(path)) as wav:
                         data = np.frombuffer(wav.readframes(wav.getnframes()), dtype="<i2")
                     path = Path(folder)/"input.wav"
-                    save_wav_16k(normalize_audio(data.astype("float32")/32768)[0], path)
+                    original = data.astype("float32")/32768
+                    save_wav_16k(normalize_audio(original.copy())[0], path)
                 start = time.monotonic()
-                result = process(path, cfg, worker, model, words)
+                trace = {}
+                result = process(path, cfg, worker, model, words, trace, original=original, duration=duration)
+                checked += "second_seconds" in trace
+                failed += "second_error" in trace
+                held += result.hold
                 times.append(time.monotonic()-start)
                 if target is not None:
                     total += 1
@@ -76,7 +89,7 @@ def main():
                     final_ok += after
                     lost += before and not after
         print(dict(clips=len(times), scored=total, raw=raw_ok, final=final_ok,
-                   regressions=lost, mean=round(float(np.mean(times)),3)))
+                   regressions=lost, checked=checked, held=held, failures=failed, mean=round(float(np.mean(times)),3)))
     finally:
         worker.unload_vram()
         model.unload_vram()

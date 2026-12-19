@@ -112,6 +112,7 @@ def main() -> int:
         _emit({"event": "error", "stage": "load", "error": str(exc), "traceback": traceback.format_exc()})
         return 1
 
+    verifier = None
     for raw_line in sys.stdin:
         line = raw_line.strip()
         if not line:
@@ -145,6 +146,14 @@ def main() -> int:
                 if not wav_path or not Path(wav_path).exists():
                     raise FileNotFoundError(f"WAV file not found: {wav_path}")
 
+                if req.get("verify") and not args.qwen:
+                    if verifier is None:
+                        from breeze_voice.qwen_speech import QwenSpeech, DIRECTORY
+                        verifier = QwenSpeech(DIRECTORY)
+                    result = verifier.transcribe(wav_path)
+                    _emit(dict(event="result", id=req_id, text=result,
+                               elapsed=round(time.perf_counter()-t0, 3)))
+                    continue
                 if args.qwen:
                     updated = vocabulary.asr_terms() if args.qwen_hotwords else ""
                     if current != updated:

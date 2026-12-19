@@ -12,3 +12,4 @@ context_terms.py 提供依語境篩選的詞彙提示，不直接取代文字。
 
 共用 pipeline.process 處理聽寫、麥克風測試及離線回放。私人測試清單與學習紀錄限 .private/，禁止提交。
 語境確認與拒絕僅儲存詞對和分類計數，.private/feedback.json 可在介面清除。保守校對只接受候選編號，全文模式需自選。執行 python -B -m unittest discover。
+複核只在本機 Breeze 選用，使用增益前音檔。scripts/replay.py 可使用 --polish --verify，評分為貼上前文字，需另看 held。已測本機音檔，未驗證真實視窗操作與乾淨安裝。
