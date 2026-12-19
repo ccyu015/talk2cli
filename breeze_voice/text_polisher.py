@@ -200,6 +200,16 @@ def clean_asr_rules(
     return s
 
 
+def remove_hesitations(text):
+    """Remove unquoted pauses, preserving literal mentions and protected tokens."""
+    from .pipeline import safe_change
+    if "呃" not in text or re.search(r"贅詞|語助詞|語氣詞|逐字|保留|引號|發音|讀音|替換|打呃|呃逆|呃字|呃這個字|呃(?:換|改|念|寫|讀|刪|怎麼|這個詞)|(?:刪掉|刪除|輸入|寫出|說出)呃|[「『“\"‘]", text):
+        return text
+    revised = re.sub(r"(^|[，。！？；,!?;]) *呃+ *[，,]? *(?=[一-鿿a-zA-Z])", r"\1", text)
+    revised = re.sub(r"(?<=[一-鿿])呃+(?=[一-鿿a-zA-Z])", "", revised)
+    return revised if safe_change(text, revised) else text
+
+
 def _needs_llm_polish(text: str) -> bool:
     """Skip LLM for trivial pure-number / 1-2 char inputs where rules are already exact."""
     if not text:
@@ -486,6 +496,8 @@ class LocalLLMPolisher:
             replacements,
             enforce_traditional=enforce_tw,
         )
+        if self.cfg.llm_polish_enabled:
+            cleaned = remove_hesitations(cleaned)
         if trace is not None:
             trace.update(raw_text=raw_text, rule_text=cleaned, llm_output=None, llm_status="skipped")
         if not self.cfg.llm_polish_enabled:

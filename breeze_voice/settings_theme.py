@@ -18,15 +18,18 @@ def _titlebar(window, dark):
     try:
         hwnd = ctypes.c_void_p(int(window.wm_frame(), 0))
         enabled = ctypes.c_int(dark)
-        ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(enabled), 4)
+        set_attribute = ctypes.windll.dwmapi.DwmSetWindowAttribute
+        if set_attribute(hwnd, 20, ctypes.byref(enabled), 4):
+            set_attribute(hwnd, 19, ctypes.byref(enabled), 4)
     except (AttributeError, OSError, ValueError, tk.TclError):
         pass
 
 
 def apply(window, dark):
     style = ttk.Style(window)
-    if not hasattr(window.master, "_breeze_native"):
-        window.master._breeze_native = style.theme_use()
+    root = window._root()
+    if not hasattr(root, "_breeze_native"):
+        root._breeze_native = style.theme_use()
     base, field, ink, border = "#202329", "#15181d", "#f1f3f7", "#494f5b"
     button, hover, accent = "#333842", "#454d5b", "#255e9d"
     if dark and "breeze-dark" not in style.theme_names():
@@ -48,8 +51,14 @@ def apply(window, dark):
                                  "foreground":[("readonly",ink)],
                                  "background":[("active",hover),("readonly",button)]}},
             "TEntry": {"configure":dict(padding=4)},
+            "TScrollbar": {"configure": dict(background=button, troughcolor=field,
+                                              bordercolor=border, lightcolor=border,
+                                              darkcolor=border, arrowcolor=ink),
+                           "map": {"background": [("pressed", accent), ("active", hover)]}},
         })
-    style.theme_use("breeze-dark" if dark else window.master._breeze_native)
+    target = "breeze-dark" if dark else root._breeze_native
+    if style.theme_use() != target:
+        style.theme_use(target)
     window.configure(background=base if dark else "SystemButtonFace")
     for widget in window.theme_texts:
         widget.configure(background=field if dark else "SystemWindow",
@@ -58,11 +67,12 @@ def apply(window, dark):
                          selectbackground=accent if dark else "SystemHighlight",
                          selectforeground=ink if dark else "SystemHighlightText",
                          inactiveselectbackground=accent if dark else "SystemHighlight",
-                         highlightbackground=border if dark else "SystemButtonFace")
-        widget.frame.configure(background=base if dark else "SystemButtonFace")
+                         highlightbackground=border if dark else "SystemButtonFace",
+                         highlightcolor=accent if dark else "SystemHighlight")
     # Native ttk popdown lists are separate classic Tk windows.
-    def visit(parent):
-        for child in parent.winfo_children():
+    pending = [window]
+    while pending:
+        for child in pending.pop().winfo_children():
             if isinstance(child, ttk.Combobox):
                 try:
                     popup = window.tk.call("ttk::combobox::PopdownWindow", child)
@@ -73,22 +83,87 @@ def apply(window, dark):
                                    "-selectforeground",ink if dark else "SystemHighlightText")
                 except tk.TclError:
                     pass
-            elif isinstance(child, (ttk.Frame,ttk.Notebook)):
-                visit(child)
-    visit(window)
+            elif isinstance(child, (ttk.Frame, ttk.Notebook)):
+                pending.append(child)
     window.dark_mode = dark
     _titlebar(window, dark)
 
 
+def _update_theme(window):
+    dark = prefers_dark()
+    if getattr(window, "dark_mode", None) != dark:
+        apply(window, dark)
+    window.theme_timer = window.after(1800, _update_theme, window)
+
+
 def follow(window, *texts):
     window.theme_texts = texts
-    def update():
-        dark = prefers_dark()
-        if getattr(window,"dark_mode",None) != dark:
-            apply(window,dark)
-        window.theme_timer = window.after(1800,update)
+
     def stop(event):
         if event.widget == window:
             window.after_cancel(window.theme_timer)
-    update()
+            window.theme_texts = ()
+
+    _update_theme(window)
     window.bind("<Destroy>", stop, add="+")
+
+
+def scrolled_text(parent, **options):
+    frame = ttk.Frame(parent)
+    frame.pack(fill="both", expand=True)
+    text = tk.Text(frame, **options)
+    scrollbar = ttk.Scrollbar(frame, orient="vertical", command=text.yview)
+    scrollbar.pack(side="right", fill="y")
+    text.configure(yscrollcommand=scrollbar.set)
+    text.pack(side="left", fill="both", expand=True)
+    return text
+
+
+def reveal(window):
+    # Tk creates the native window frame during idle layout. Apply the
+    # titlebar color to that frame before making the window visible.
+    window.update_idletasks()
+    _titlebar(window, window.dark_mode)
+    window.deiconify()
+
+
+def confirm_selection(parent, original, proposal):
+    """Modal preview with explicit acceptance and a safe cancel default."""
+    dialog = tk.Toplevel(parent, name="selection_preview")
+    dialog.withdraw()
+    dialog.title("反白修正預覽")
+    dialog.transient(parent)
+    content = ttk.Frame(dialog, padding=16)
+    content.pack(fill="both", expand=True)
+    texts = []
+    for label, value in (("原文", original), ("建議", proposal)):
+        ttk.Label(content, text=label).pack(anchor="w", pady=(6, 4))
+        text = scrolled_text(content, width=60, height=5, wrap="word",
+                             font=("Microsoft JhengHei UI", 11), exportselection=False)
+        text.insert("1.0", value)
+        text.configure(state="disabled")
+        texts.append(text)
+    ttk.Label(content, text="只更新編輯框內這一段？").pack(anchor="w", pady=(12, 8))
+    actions = ttk.Frame(content)
+    actions.pack(fill="x")
+
+    accepted = False
+
+    def finish(value=False):
+        nonlocal accepted
+        accepted = value
+        dialog.destroy()
+
+    no = ttk.Button(actions, text="保留原文", command=finish, default="active")
+    yes = ttk.Button(actions, text="套用修正", command=lambda: finish(True))
+    no.pack(side="right")
+    yes.pack(side="right", padx=(0, 8))
+    dialog.protocol("WM_DELETE_WINDOW", finish)
+    dialog.bind("<Escape>", lambda event: finish())
+    dialog.bind("<Return>", lambda event: finish(dialog.focus_get() == yes))
+    follow(dialog, *texts)
+    reveal(dialog)
+    dialog.grab_set()
+    no.focus_set()
+    dialog.wait_window()
+    return accepted

@@ -178,3 +178,5 @@ Released under the **MIT License** ([LICENSE](LICENSE)). Built on the following 
 - **Inference Engines**: [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (MIT), [CTranslate2](https://github.com/OpenNMT/CTranslate2) (MIT), [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT)
 
 The settings window follows the Windows app theme. In 辨識與學習, select up to 360 characters in the editor and click 預覽反白修正 with local AI proofreading enabled. Only the selection goes to local Qwen. Check the preview before applying it. Undo with Ctrl+Z or copy your edit before changing records. This action never updates the dictionary or another window.
+
+With AI proofreading enabled, local pause cleanup runs even when no candidate needs model review. Selection previews use a context-based draft before local inference. Include relevant context when selecting ambiguous terms. Check numeric changes in the preview before accepting.

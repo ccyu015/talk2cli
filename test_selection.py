@@ -1,4 +1,5 @@
 """Selected-text review uses synthetic inputs, isolated UI and mocked transport."""
+import gc
 import io
 import json
 import tempfile
@@ -40,6 +41,8 @@ class Selection(unittest.TestCase):
             send.assert_not_called()
 
     def setUpPanel(self):
+        # Dispose any old Tk cycles on the owning thread before spawning workers.
+        gc.collect()
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         root = tk.Tk()
@@ -77,9 +80,57 @@ class Selection(unittest.TestCase):
             self.root.update()
             self.assertEqual(self.edit.cget("background")=="#15181d",dark)
             self.assertEqual(self.edit.get("1.0","end-1c"),"前文重念後文")
-            self.assertEqual(ttk.Style(self.root).theme_use()=="breeze-dark",dark)
+            style = ttk.Style(self.root)
+            self.assertEqual(style.theme_use() == "breeze-dark", dark)
+            for text in self.panel.theme_texts:
+                scrollbar = next(w for w in text.master.winfo_children() if isinstance(w, ttk.Scrollbar))
+                self.assertIsInstance(text.master, ttk.Frame)
+                self.assertEqual(str(scrollbar["orient"]), "vertical")
+                self.assertEqual(style.lookup("Vertical.TScrollbar", "troughcolor") == "#15181d", dark)
 
-    @patch("breeze_voice.preferences.messagebox.askyesno",return_value=False)
+    def test_theme_applied_before_first_map(self):
+        deiconify = tk.Toplevel.deiconify
+        appearance = []
+
+        def inspect(window):
+            appearance.append((window.state(), window.dark_mode, window.theme_texts[0]["background"]))
+            return deiconify(window)
+
+        with patch("breeze_voice.settings_theme.prefers_dark", return_value=True), \
+                patch.object(tk.Toplevel, "deiconify", inspect):
+            self.setUpPanel()
+        self.assertEqual(appearance, [("withdrawn", True, "#15181d")])
+
+    def test_confirmation_dialog_theme_and_cancel(self):
+        self.setUpPanel()
+        self.panel.deiconify()
+        self.root.update_idletasks()
+        def widgets(parent):
+            for child in parent.winfo_children():
+                yield child
+                yield from widgets(child)
+
+        for dark, accept in ((True, False), (False, True)):
+            observed = []
+            def respond():
+                dialog = self.panel.children["selection_preview"]
+                buttons = {w["text"]: w for w in widgets(dialog) if isinstance(w, ttk.Button)}
+                try:
+                    observed.append((dialog.dark_mode, [t["background"] for t in dialog.theme_texts],
+                                     [t.get("1.0", "end-1c") for t in dialog.theme_texts],
+                                     str(buttons["保留原文"]["default"]), dialog.grab_current() == dialog))
+                    buttons["套用修正" if accept else "保留原文"].invoke()
+                finally:
+                    if dialog.winfo_exists():
+                        dialog.destroy()
+            with patch("breeze_voice.settings_theme.prefers_dark", return_value=dark):
+                settings_theme.apply(self.panel, dark)
+                self.panel.after(30, respond)
+                self.assertEqual(settings_theme.confirm_selection(self.panel, "原文", "建議"), accept)
+            color = "#15181d" if dark else "SystemWindow"
+            self.assertEqual(observed, [(dark, [color, color], ["原文", "建議"], "active", True)])
+
+    @patch("breeze_voice.preferences.confirm_selection",return_value=False)
     @patch("breeze_voice.selection.suggest",return_value="建議")
     def test_preview(self, suggest, confirm):
         self.setUpPanel()
@@ -100,7 +151,7 @@ class Selection(unittest.TestCase):
         self.assertEqual(edit.get("1.0","end-1c"),"前文重念後文")
         self.app._copy_text.assert_not_called()
 
-    @patch("breeze_voice.preferences.messagebox.askyesno",return_value=True)
+    @patch("breeze_voice.preferences.confirm_selection",return_value=True)
     @patch("breeze_voice.selection.suggest",return_value="建議")
     def test_stale(self, suggest, confirm):
         self.setUpPanel()
@@ -120,7 +171,7 @@ class Selection(unittest.TestCase):
         with self.assertRaises(tk.TclError):
             self.edit.edit_undo()
 
-    @patch("breeze_voice.preferences.messagebox.askyesno")
+    @patch("breeze_voice.preferences.confirm_selection")
     @patch("breeze_voice.selection.suggest", return_value="建議")
     def test_reselected(self, suggest, confirm):
         self.setUpPanel()

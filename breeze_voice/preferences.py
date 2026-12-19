@@ -6,21 +6,25 @@ import queue
 import threading
 import tkinter as tk
 from tkinter import messagebox, ttk
-from tkinter.scrolledtext import ScrolledText
 
 from .context_terms import classified_terms, correction_span
 from .learning import duplicate_preview, differences, local_candidates, save_words, valid, word_key
+from .settings_theme import apply as apply_theme, confirm_selection, follow, prefers_dark, reveal, scrolled_text
 
 
 def show(root, app, keys, icon=None):
     if "preferences" in root.children:
         window = root.children["preferences"]
-        window.deiconify()
+        dark = prefers_dark()
+        if window.dark_mode != dark:
+            apply_theme(window, dark)
+        reveal(window)
         window.lift()
         window.focus_force()
         window.review_latest()
         return
     window = tk.Toplevel(root, name="preferences")
+    window.withdraw()
     if icon is not None:
         from PIL import ImageTk
         window.mic_icon = ImageTk.PhotoImage(icon, master=window)
@@ -55,8 +59,7 @@ def show(root, app, keys, icon=None):
     path = app.hotwords.path
     feedback = path.parent / ".private" / "feedback.json"
     label(words, "一行一個詞，優先詞放前面（前 35 個提示辨識）。固定替換寫成「錯字=正字」。")
-    editor = ScrolledText(words, height=10, font=("Microsoft JhengHei UI", 11), undo=True)
-    editor.pack(fill="both", expand=True)
+    editor = scrolled_text(words, height=10, font=("Microsoft JhengHei UI", 11), undo=True)
     baseline = ""
     status = tk.StringVar(window)
 
@@ -116,8 +119,7 @@ def show(root, app, keys, icon=None):
     history.pack(fill="x")
     original = tk.StringVar(window)
     ttk.Label(review, textvariable=original, wraplength=600).pack(anchor="w", pady=5)
-    edit = ScrolledText(review, height=5, exportselection=False, wrap="word", font=("Microsoft JhengHei UI", 11), undo=True)
-    edit.pack(fill="both", expand=True)
+    edit = scrolled_text(review, height=5, exportselection=False, wrap="word", font=("Microsoft JhengHei UI", 11), undo=True)
     actions = row(review)
     tips = tk.StringVar(window)
     ttk.Label(review, textvariable=tips).pack(anchor="w")
@@ -197,6 +199,12 @@ def show(root, app, keys, icon=None):
                 refresh()
 
     window.review_latest = review_latest
+
+    def release_review(event):
+        if event.widget == window:
+            window.review_latest = None
+
+    window.bind("<Destroy>", release_review, add="+")
 
     def analyze():
         if not raw:
@@ -360,9 +368,7 @@ def show(root, app, keys, icon=None):
             else:
                 left = chosen[:len(chosen)-len(chosen.lstrip())]
                 right = chosen[len(chosen.rstrip()):]
-                accepted = messagebox.askyesno(
-                    "反白修正預覽", f"原文\n{chosen}\n\n建議\n{proposal}\n\n只更新編輯框內這一段？",
-                    parent=window, default="no")
+                accepted = confirm_selection(window, chosen, proposal)
                 if accepted and unchanged():
                     edit.edit_separator()
                     edit.replace(start, end, left + proposal + right)
@@ -502,5 +508,5 @@ def show(root, app, keys, icon=None):
     button(bar, "開啟日誌資料夾", open_folder)
     button(bar, "清除除錯資料…", lambda: apply(clear_logs))
 
-    from .settings_theme import follow
     follow(window, editor, edit)
+    reveal(window)

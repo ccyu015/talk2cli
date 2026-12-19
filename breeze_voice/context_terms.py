@@ -11,7 +11,7 @@ _CUES = (
     (r"營收|股價|財報|毛利|載板|股票|台股|股利|獲利|本益比",
      r"南店|難電|難念|男電|南墊|緊縮|景碩|錦碩|景朔|欣興|新興",
      "台股公司或載板廠名可能是南電、景碩、欣興。貨幣或政策緊縮保留原詞"),
-    (r"論文|知識庫|檢索|向量|3GPP|文件問答|語言模型|生成式",
+    (r"論文|知識庫|檢索|向量|(?:3|三) *G *P *P(?![a-z])|文件問答|語言模型|生成式",
      r"(?<![a-z])(?:reg|rag|rack|r[ .]a[ .]g)(?![a-z])",
      "檢索增強生成的縮寫是 RAG。登錄檔 .reg、機架 rack 保持原文"),
     (r"程式|上傳|提交|推送|版本|倉庫|原始碼|專案",
@@ -100,11 +100,43 @@ def _jingshuo_context(part, hit):
 
 
 def _rag_context(part, hit):
+    if re.search(r"(?<![a-z])(?:CCE|PDCCH|CORESET|PRB)(?![a-z])|資源元素|資源單元|資源區塊|REG *群組", part, re.I):
+        return False
+    if re.search(r"(?:3|三) *G *P *P", part, re.I) and not re.search(
+            r"論文|知識庫|檢索|向量|問答|語言模型|生成式|(?:透過|使用|用) *(?:reg|rack) *處理", part, re.I):
+        return False
     return (bool(re.search(_CUES[1][0], part, re.I))
-            and not re.search(r"登錄|機架|伺服器|\.reg", part, re.I))
+            and not re.search(r"登錄|註冊表|機架|伺服器|登記|正規表示式|\.reg", part, re.I))
+
+
+def _company_pair(part, hit):
+    left, right = part[:hit.start()], part[hit.end():]
+    return (re.search(r"(?:比較|對比|分析|查詢) *$", left)
+            and re.match(r" *(?:最近|近|過去)?[零一二三四五六七八九十兩0-9]*個?(?:月|季|年)?的?(?:" + _FINANCE + ")", right)
+            and not re.search(r"分店|門市|店長", part))
+
+
+def _program(part, hit):
+    return (re.search(r"(?:執行|編譯|除錯|運行)(?:這個|該|此)? *$", part[:hit.start()])
+            and not re.search(r"規劃|建設|更新|政策|計畫|治理|旅遊|地圖|發展|管理|改造|交通|設計|模擬", part)
+            and re.match(r" *(?:$|了|之前|之後|時|嗎)", part[hit.end():]))
 
 
 _RULES = (
+    (r"(?:能點|難電|難念|南電) *[於與跟和] *(?:僅說|景說)", "南電與景碩", _company_pair),
+    (r"城市", "程式", _program),
+    (r"版白", "反白", lambda part, hit: part[:hit.start()].endswith("預覽")
+     and part[hit.end():].startswith("修正")),
+    (r"(?<![a-z0-9_.])CoreDS(?![a-z0-9_])", "Codex",
+     lambda part, hit: re.match(r" *開發 *(?:Python|程式|軟體|腳本)", part[hit.end():], re.I)
+     and not re.search(r"套件|模組|函式庫|資料結構|import|品牌", part, re.I)),
+    # Numeric changes are review-only. Automatic application still checks protected tokens.
+    (r"(?<![a-z0-9_.])G *二", "GitHub",
+     lambda part, hit: re.search(r"(?:上傳|推送|提交)(?:到|至) *$", part[:hit.start()])
+     and not part[hit.end():].strip() and not re.search(r"磁碟|硬碟|槽|相簿|照片|雲端|伺服器|資料夾", part)),
+    (r"(?<![a-z0-9])(?:三|3) *G *P *P(?![a-z0-9])", "3GPP",
+     lambda part, hit: re.search(r"文件|通訊|規格|標準|協議", part)),
+
     (r"去蟲", "去重", _dedup_context),
     (r"蟲父", "重複", _repeat_context),
     (r"千萬", "千問", _qwen_context),
@@ -118,10 +150,14 @@ _RULES = (
 
 
 def _rule_hits(part):
+    covered = []
     for pattern, target, eligible in _RULES:
         for hit in re.finditer(pattern, part, re.I):
             if hit.group().casefold() != target.casefold() and eligible(part, hit):
-                yield hit, target
+                # Compound names are listed first. Do not offer overlapping edits.
+                if not any(start < hit.end() and hit.start() < end for start, end in covered):
+                    covered.append(hit.span())
+                    yield hit, target
 
 
 def _location(index, part, hit):

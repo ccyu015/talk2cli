@@ -33,3 +33,5 @@ Alpha.2 使用 temp_audio 管理互動聽寫、複核和麥克風測試的暫存
 Alpha.3 由 context_terms.py 定位子句、feedback.py 管理私有語境選擇、corrections.py 篩選與驗證。不要放寬整體數字防護。千萬模型例外只限已定位的詞。保守模式以確認詞對為優先，舊紀錄需重新確認。熱詞和近音詞不得單靠相似度觸發自動修改。測試須包含金額、告誡、花園、分店、編解碼器、拒絕生效和重複句。
 
 設定中心由 settings_theme.py 跟隨 Windows 應用程式配色。selection.py 只處理編輯框反白內容，限本機千問，確認前後均核對全文、紀錄及反白位置。切換紀錄清空復原歷史。執行 unittest discover，包含 test_selection 的模擬回應與 Tk 測試。實際桌面縮放、系統切換與人工校對品質仍需驗收。
+
+設定中心及反白確認框先隱藏完成配色與排版再顯示，使用 ttk 捲軸。保守校對僅在啟用時清理明顯停頓，skipped 仍可能已清理。test_scoped_preview.py 驗證整組詞、通訊 REG、拒絕與數字邊界。selection.preview_draft 僅供人工預覽，不得接入自動貼上。已用本機模型驗證部分逐字稿，仍需真實桌面觀察開窗閃白與不同縮放。
