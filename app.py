@@ -1,4 +1,4 @@
-"""Breeze Voice Input — Windows Local Traditional Chinese Voice Input (Breeze-ASR-25 + Qwen3.5-4B).
+"""talk2cli — Windows Local Traditional Chinese Voice Input (Breeze-ASR-25 + Qwen3.5-4B).
 
 Features:
 - Toggle, Hold (Push-to-Talk), or Auto-Stop recording with Esc cancel & Gemini-style waveform HUD
@@ -666,7 +666,7 @@ class VoiceInputApp:
                 self.diagnostics.write(self.cfg.dictation_log, trace,
                                        audio=original if self._audio_this_clip else None,
                                        rate=self.cfg.target_sample_rate, status="review", audio_seconds=duration)
-                self.hud.show("辨識待核對，未貼上。請查看最近紀錄", auto_hide_ms=3500)
+                self.hud.show("未貼上，請右鍵點系統匣麥克風 → 最近紀錄核對", auto_hide_ms=3500)
                 return
             raw_text, elapsed = result.recognition.text, result.recognition.seconds
             text, polish_s = result.text, result.polish_seconds
@@ -701,7 +701,7 @@ class VoiceInputApp:
             if paste_res.method == "focus_changed":
                 self.hud.show("視窗已切換，未貼上。請從系統匣取回文字", auto_hide_ms=3200)
             elif result.alternative and paste_res.ok:
-                self.hud.show("已貼上主結果，最近紀錄另有千問候選", auto_hide_ms=3000)
+                self.hud.show("已貼上主結果，系統匣右鍵 → 最近紀錄另有千問候選", auto_hide_ms=3000)
             elif result.suggestions and paste_res.ok:
                 self.hud.show(f"已貼上，辨識與學習有 {len(result.suggestions)} 筆待確認", auto_hide_ms=2600)
             elif paste_res.uac_blocked:
@@ -833,7 +833,7 @@ class VoiceInputApp:
             if st != self._last_visual_state:
                 self._tray.icon = _make_tray_icon(st)
                 self._last_visual_state = st
-            self._tray.title = f"Breeze 語音輸入 | {self._status_text().replace('狀態：', '')}"
+            self._tray.title = f"talk2cli 語音輸入 | {self._status_text().replace('狀態：', '')}"
             self._tray.menu = self._build_menu()
         except Exception:
             pass
@@ -1024,7 +1024,9 @@ class VoiceInputApp:
     @staticmethod
     def _startup_shortcut_path() -> Path:
         appdata = os.environ.get("APPDATA", "")
-        return Path(appdata) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup" / "Breeze語音輸入.lnk"
+        folder = Path(appdata) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup"
+        legacy = folder / "Breeze語音輸入.lnk"
+        return legacy if legacy.exists() else folder / "talk2cli.lnk"
 
     def _is_autostart_enabled(self) -> bool:
         return self._startup_shortcut_path().exists()
@@ -1037,14 +1039,18 @@ class VoiceInputApp:
                 logger.info("Disabled Windows startup autostart (%s removed)", lnk)
                 self.hud.show("📌 已關閉開機自動啟動", bg="#262638", accent="#95A5A6", auto_hide_ms=1600)
             else:
-                vbs = APP_DIR / "啟動語音輸入_背景.vbs"
+                vbs = APP_DIR / "start_background.vbs"
+                if not vbs.is_file():
+                    raise FileNotFoundError(vbs)
+                def quote_path(path):
+                    return str(path).replace("'", "''")
                 ps_cmd = (
                     "$ws = New-Object -ComObject WScript.Shell; "
-                    f"$s = $ws.CreateShortcut('{str(lnk)}'); "
+                    f"$s = $ws.CreateShortcut('{quote_path(lnk)}'); "
                     "$s.TargetPath = 'wscript.exe'; "
-                    f"$s.Arguments = '\"{str(vbs)}\"'; "
-                    f"$s.WorkingDirectory = '{str(APP_DIR)}'; "
-                    "$s.Description = 'Breeze Voice Input 繁中語音輸入'; "
+                    f"$s.Arguments = '\"{quote_path(vbs)}\"'; "
+                    f"$s.WorkingDirectory = '{quote_path(APP_DIR)}'; "
+                    "$s.Description = 'talk2cli 繁中語音輸入'; "
                     "$s.Save()"
                 )
                 subprocess.run(
@@ -1060,7 +1066,7 @@ class VoiceInputApp:
         self._refresh_tray()
 
     def _quit(self, icon=None, item=None) -> None:
-        logger.info("Shutting down Breeze Voice Input...")
+        logger.info("Shutting down talk2cli...")
         self._stop_event.set()
         self.hotkey_listener.stop()
         if self.recorder.is_recording:
@@ -1072,7 +1078,7 @@ class VoiceInputApp:
             self._tray.stop()
 
     def _restart(self, icon=None, item=None) -> None:
-        logger.info("Restarting Breeze Voice Input...")
+        logger.info("Restarting talk2cli...")
         self._stop_event.set()
         self.hotkey_listener.stop()
         if self.recorder.is_recording:
@@ -1090,7 +1096,7 @@ class VoiceInputApp:
                 close_fds=True,
                 creationflags=flags,
             )
-            logger.info("Spawned new Breeze Voice Input instance; exiting old instance.")
+            logger.info("Spawned new talk2cli instance; exiting old instance.")
         except Exception as exc:
             logger.error("Failed to spawn restarted instance: %s", exc)
 
@@ -1315,7 +1321,7 @@ class VoiceInputApp:
         )
 
     def run(self) -> None:
-        logger.info("Launching Breeze Voice Input (hotkey=%s, asr=%s, llm=%s)", self.cfg.hotkey, self.cfg.asr_backend, self.cfg.llm_backend)
+        logger.info("Launching talk2cli (hotkey=%s, asr=%s, llm=%s)", self.cfg.hotkey, self.cfg.asr_backend, self.cfg.llm_backend)
         self.hud.start()
         self.hotkey_listener.start()
 
@@ -1327,9 +1333,9 @@ class VoiceInputApp:
         threading.Thread(target=self._idle_watcher_loop, name="breeze-idle-watcher", daemon=True).start()
 
         self._tray = pystray.Icon(
-            name="breeze_voice_input",
+            name="talk2cli",
             icon=_make_tray_icon(self._current_visual_state()),
-            title="Breeze 語音輸入",
+            title="talk2cli 語音輸入",
             menu=self._build_menu(),
         )
         self._tray.run(setup=self._on_tray_setup)
@@ -1361,7 +1367,7 @@ def main() -> int:
             if handle:
                 kernel32.CloseHandle(handle)
             if time.monotonic() >= deadline:
-                logger.warning("Another instance of Breeze Voice Input is already running; exiting duplicate.")
+                logger.warning("Another instance of talk2cli is already running; exiting duplicate.")
                 return 0
             time.sleep(0.15)
 

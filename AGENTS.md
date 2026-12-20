@@ -1,7 +1,7 @@
-# Breeze Voice Input
+# talk2cli
 勾選框標籤不加預設開關狀態，必要時寫在 README。
 Windows 台灣繁中聽寫。app.py 負責系統匣與錄音流程，breeze_voice/ 放辨識、貼上、設定和校對。preferences.py 使用 HUD 的 Tk 事件迴圈，learning.py 處理建議及確認後寫入。不可自動把建議寫入字典。僅在使用者啟用 dictation_log 後寫入 diagnostics/ 獨立文字日誌，預設關閉，保留七個日曆日。一般日誌不得記錄辨識內容。
-使用 Python 3.11 x64，setup.ps1 安裝，start_console.bat 啟動。執行 .venv\Scripts\python.exe -B -m unittest test_features。建置使用 .venv\Scripts\python.exe scripts/build_installer.py dist/BreezeSetup.exe。
+使用 Python 3.11 x64，setup.ps1 安裝，start_console.bat 啟動。執行 .venv\Scripts\python.exe -B -m unittest test_features。建置使用 .venv\Scripts\python.exe scripts/build_installer.py dist/talk2cli-Setup.exe。
 所有版本沿用相同的除錯程式碼，發布時保留完整提交。只在本機 .git/info/exclude 排除 /.local-audio-debug，新工作目錄需另行設定。發布前確認開關檔、個人設定、錄音與日誌均不在 Git 及安裝包內。WAV 為重採樣後、增益前的語音，僅本次執行使用者另行勾選才保存。
 context_terms.py 提供依語境篩選的詞彙提示，不直接取代文字。台股、技術詞測試需包含貨幣緊縮等反例。左鍵點系統匣開啟最近紀錄，「只改本段」僅修改編輯框。「修正並加入熱詞」儲存正詞並嘗試定位單一修正位置。已用同段包含兩種緊縮語境的錄音回放測試，請保留混合語境與重複詞測試。
 手動去重多筆時顯示刪除行、保留行，空白與註解不計。四位以上純逐位中文數字統一為阿拉伯數字。手動分析僅記錄執行裝置、耗時與候選數或失敗狀態。
@@ -60,3 +60,5 @@ Windows 的 transcribe_breeze.py 會先從同一虛擬環境的 nvidia/cublas/bi
 目前辨識與學習合併手動千問入口。全文和反白共用預覽，超過 360 字的全文保留詞彙分析。自動跟隨最新紀錄與比對，正在編輯時避免覆蓋。常用的單次修正與一鍵複製保留，管理功能移至個人字典。測試包含 Tk 與模擬校對，仍需日常操作和乾淨安裝驗證。
 
 新聽寫需同步清單且保護目前編輯框，連續相同的紀錄用物件身分區分。手動詞對只在本次設定中心的該筆紀錄暫存。設定中心提示與確認使用 settings_theme.message，預覽中原文及建議互斥反白。測試涵蓋 Tk 操作及本機千問短句，仍需真實錄音時的視窗互動驗收。
+
+公開名稱 talk2cli，副標 Windows 全系統繁中語音輸入。保留 breeze_voice、舊單例鎖與暫存位置相容性。發布檢查涵蓋安裝檔解壓、入口與追蹤檔案比對。乾淨 Windows 安裝與實際開機仍需驗收。

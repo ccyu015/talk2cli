@@ -104,7 +104,7 @@ def transcribe_via_openai_compatible(
 
     headers = {
         "Content-Type": content_type,
-        "User-Agent": "breeze-voice-input/1.0",
+        "User-Agent": "talk2cli/0.2.0-alpha.4",
     }
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
@@ -161,7 +161,7 @@ def transcribe_via_gemini(
     headers = {
         "Content-Type": "application/json",
         "x-goog-api-key": api_key,
-        "User-Agent": "breeze-voice-input/1.0",
+        "User-Agent": "talk2cli/0.2.0-alpha.4",
     }
 
     t0 = time.perf_counter()

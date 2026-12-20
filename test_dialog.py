@@ -78,7 +78,7 @@ class Dialogs(unittest.TestCase):
             self.assertEqual(len(buttons), 1)
             self.assertEqual(buttons[0]["text"], "確定")
             self.assertEqual(str(buttons[0]["default"]), "active")
-            self.assertEqual(dialog.title(), "Breeze")
+            self.assertEqual(dialog.title(), "talk2cli")
             buttons[0].invoke()
 
         self.assertTrue(self.interact("message_dialog", inspect, lambda: settings_theme.message(

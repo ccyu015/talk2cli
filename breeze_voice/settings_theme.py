@@ -214,7 +214,7 @@ def _modal(dialog, actions, affirmative, dismiss=None, *, texts=()):
     return accepted
 
 
-def message(parent, text, *, confirm=False, title="Breeze"):
+def message(parent, text, *, confirm=False, title="talk2cli"):
     """Show a themed message or confirmation, returning explicit acceptance."""
     dialog = tk.Toplevel(parent, name="message_dialog")
     dialog.withdraw()

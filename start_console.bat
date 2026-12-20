@@ -1,7 +1,7 @@
 @echo off
 chcp 65001 >nul
 cd /d "%~dp0"
-echo Starting Breeze-ASR-25 Local Voice Input (console mode)...
+echo Starting talk2cli (console mode)...
 echo (Tray icon appears in bottom-right; default hotkey: Right Alt)
 echo.
 "%~dp0.venv\Scripts\python.exe" "%~dp0app.py"

@@ -27,14 +27,14 @@ class Setup {
                 return 0;
             }
             Application.EnableVisualStyles();
-            string title = "Breeze Voice Input";
-            if (MessageBox.Show("請先安裝 Python 3.11 x64（含 Tcl/Tk）。\n安裝時會連網下載 Python 套件和模型，模型約 5.42 GB。\n請選擇上層資料夾，安裝程式會建立 BreezeVoiceInput 子資料夾。\n繼續安裝？",
+            string title = "talk2cli";
+            if (MessageBox.Show("請先安裝 Python 3.11 x64（含 Tcl/Tk）。\n安裝時會連網下載 Python 套件和模型，模型約 5.42 GB。\n請選擇上層資料夾，安裝程式會建立 talk2cli 子資料夾。\n繼續安裝？",
                 title,MessageBoxButtons.OKCancel) != DialogResult.OK) return 0;
             var picker = new FolderBrowserDialog();
             picker.Description = "選擇安裝位置（請選擇可寫入的本機資料夾）";
             picker.SelectedPath = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             if (picker.ShowDialog() != DialogResult.OK) return 0;
-            string folder = Path.Combine(picker.SelectedPath,"BreezeVoiceInput");
+            string folder = Path.Combine(picker.SelectedPath,"talk2cli");
             if (Directory.Exists(folder)) throw new Exception("資料夾已存在，請選擇其他位置。\n" + folder);
             Extract(folder);
             var proc = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe"),
@@ -49,7 +49,7 @@ class Setup {
             Process.Start("explorer.exe", "\"" + folder + "\"");
             return 0;
         } catch (Exception e) {
-            if (!check) MessageBox.Show(e.Message,"Breeze 安裝失敗");
+            if (!check) MessageBox.Show(e.Message,"talk2cli 安裝失敗");
             return 1;
         }
     }

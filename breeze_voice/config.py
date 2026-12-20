@@ -1,4 +1,4 @@
-"""Configuration loader and defaults for Breeze Voice Input."""
+"""Configuration loader and defaults for talk2cli."""
 from __future__ import annotations
 
 import json

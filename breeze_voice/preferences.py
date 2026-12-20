@@ -29,7 +29,7 @@ def show(root, app, keys, icon=None):
         from PIL import ImageTk
         window.mic_icon = ImageTk.PhotoImage(icon, master=window)
         window.iconphoto(False, window.mic_icon)
-    window.title("Breeze Voice Input  ·  設定中心")
+    window.title("talk2cli  ·  設定中心")
     window.minsize(640, 480)
     tabs = ttk.Notebook(window)
     tabs.pack(fill="both", expand=True, padx=16, pady=16)
@@ -290,8 +290,11 @@ def show(root, app, keys, icon=None):
         tabs.select(review)
         check_latest()
 
+    backend_status = tk.StringVar(window)
+
     def update():
         nonlocal compared
+        backend_status.set(f"語音辨識  {app.cfg.asr_backend}     校對  {app.cfg.llm_backend}     後端與麥克風可從系統匣切換")
         check_latest()
         value = edit.get("1.0", "end-1c")
         if compared != value and not editing_terms() and not preview_button.instate(["disabled"]):
@@ -570,7 +573,7 @@ def show(root, app, keys, icon=None):
     toggle("顯示錄音浮窗", "show_hud")
     toggle("AI 校對（使用目前設定的後端）", "llm_polish_enabled")
     toggle("貼上後還原剪貼簿", "restore_clipboard")
-    label(prefs, f"語音辨識  {app.cfg.asr_backend}     校對  {app.cfg.llm_backend}     後端與麥克風可從系統匣切換")
+    ttk.Label(prefs, textvariable=backend_status).pack(anchor="w", pady=4)
     button(row(prefs), "測試麥克風", lambda: apply(app._test_microphone))
 
     privacy = ttk.Frame(tabs, padding=16)

@@ -1,1 +1,1 @@
-"""Core modules for Breeze Voice Input."""
+"""Core modules for talk2cli."""

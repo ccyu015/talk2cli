@@ -1,4 +1,4 @@
-"""End-to-end verification for Breeze Voice Input (audio devices, clipboard, GPU VRAM, optional sample WAV)."""
+"""End-to-end verification for talk2cli (audio devices, clipboard, GPU VRAM, optional sample WAV)."""
 from __future__ import annotations
 
 import argparse
@@ -43,7 +43,7 @@ def make_clip(src_wav: Path, dst_wav: Path, seconds: float = 18.0) -> bool:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Verify local Breeze Voice Input setup.")
+    parser = argparse.ArgumentParser(description="Verify local talk2cli setup.")
     parser.add_argument("--wav", default=None, help="Optional 16kHz/PCM WAV file for live transcription test")
     args = parser.parse_args()
 

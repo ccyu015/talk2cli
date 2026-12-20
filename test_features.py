@@ -131,6 +131,14 @@ class Features(unittest.TestCase):
                 save_words(path, "南店=南電", "a=b\na=c")
             self.assertEqual(path.read_text("utf8"), "南店=南電")
 
+    def test_elevated_copy_respects_history(self):
+        with (patch.object(cp, "inspect_foreground_window", return_value=("app", True)),
+              patch.object(cp, "is_current_process_elevated", return_value=False),
+              patch.object(cp, "set_clipboard_text", return_value=True) as write):
+            for restore in (True, False):
+                self.assertTrue(cp.paste_text_at_cursor("sample", restore=restore).uac_blocked)
+                write.assert_called_with("sample", exclude_from_history=restore)
+
     def test_focus(self):
         with patch.object(cp, "foreground_handle", side_effect=[2, 1, 2]), \
              patch.object(cp, "inspect_foreground_window", return_value=("x", False)), \

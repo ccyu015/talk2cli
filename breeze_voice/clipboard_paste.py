@@ -438,7 +438,7 @@ def paste_text_at_cursor(
     exe_name, target_elevated = inspect_foreground_window()
     if target_elevated and not is_current_process_elevated():
         # UIPI would silently drop SendInput; keep text on clipboard so user can manually Ctrl+V
-        copied = set_clipboard_text(text, exclude_from_history=False)
+        copied = set_clipboard_text(text, exclude_from_history=restore)
         logger.warning(
             "Foreground window '%s' is elevated (UAC); copied text to clipboard without SendInput.",
             exe_name or "unknown",

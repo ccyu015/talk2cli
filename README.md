@@ -1,4 +1,14 @@
-# Breeze Voice Input — Windows Local Traditional Chinese Voice Input
+# talk2cli — System-wide dictation for Windows
+
+[English](README.md) | [繁體中文](README.zh-TW.md)
+
+Dictate Taiwanese Mandarin and mixed Chinese–English text into terminals, editors, browsers and chat apps. Press **Right Alt** to start and again to finish. Check the text before sending or running commands.
+
+[Download v0.2.0-alpha.4](https://github.com/ccyu015/talk2cli/releases/tag/v0.2.0-alpha.4) · [Changelog](https://github.com/ccyu015/talk2cli/blob/v0.2.0-alpha.4/CHANGELOG.md)
+
+Formerly Breeze Voice Input. For a fresh install, run `talk2cli-Setup-v0.2.0-alpha.4.exe` with Python 3.11 x64 including Tcl/Tk installed. Setup downloads dependencies and about 5.42 GB of models. Choose a writable parent folder, then run `talk2cli/start_background.vbs`. For a source upgrade, exit the app, update the checkout and install the updated requirements. Back up local settings and vocabulary first.
+
+## Privacy and setup
 
 The privacy tab offers opt-in plaintext dictation logs in diagnostics/ (off by default). Raw ASR, rule output, AI output and final text are retained for seven local calendar days. Text logging alone does not retain audio. Disable to stop logging or clear the files from the same tab.
 
@@ -6,15 +16,17 @@ For local audio debugging, add `/.local-audio-debug` to your checkout’s .git/i
 
 ## Windows preview
 
-Build from a checkout on Windows with Python 3.11 x64, Tcl/Tk and .NET Framework 4.x using `python scripts/build_installer.py dist/BreezeSetup.exe`. The bootstrapper requires Python and internet access, creates a fresh BreezeVoiceInput subdirectory and runs setup.ps1. Launch start_background.vbs after installation.
+Build from a checkout on Windows with Python 3.11 x64, Tcl/Tk and .NET Framework 4.x using `python scripts/build_installer.py dist/talk2cli-Setup.exe`. The bootstrapper requires Python and internet access, creates a fresh talk2cli subdirectory and runs setup.ps1. Launch start_background.vbs after installation.
 
-Left-click the tray microphone to review the latest dictation. Correct and add a hotword to persist the preferred spelling for future prompts. One-time edits only change the review box until copied. Use the tray settings center to compare recent text, review local Qwen suggestions and approve terms. Fixed replacements are global. Suggestions require a loaded local model. Cloud ASR can receive prompt terms. Clearing diagnostics leaves legacy application logs untouched. Foreground checks do not detect tab changes within a window.
+Left-click the tray microphone to review the latest dictation. Correct and add a hotword to persist the preferred spelling for future prompts. One-time edits only change the review box until copied. Use the tray settings center to compare recent text, review local Qwen suggestions and approve terms. Fixed replacements are global. Manual review can start the local model. Cloud ASR can receive prompt terms. Clearing diagnostics leaves legacy application logs untouched. Foreground checks do not detect tab changes within a window.
 
-[English](README.md) | [繁體中文](README.zh-TW.md)
+### Review and corrections
 
-An offline Windows voice dictation tool built for **Taiwanese Mandarin & Chinese-English code-switching** on **NVIDIA GPUs (including 8 GB VRAM cards)**, powered by **Breeze-ASR-25** and **Qwen3.5-4B** (with optional cloud API backends).
+The settings window follows the Windows app theme. In 辨識與學習, AI 校對 uses the same preview for the full editor and selected text up to 360 characters. Longer unselected text uses term analysis. The history list updates while you edit without overwriting your draft. Collapsing the manual correction controls remembers both fields for this record until the settings window closes. In selection mode only the selection goes to local Qwen. Recent records and differences update automatically. Use 手動修正 for manual pairs and 個人字典 for fixed replacements and clearing learned feedback. Check the preview before applying it. Undo with Ctrl+Z or copy your edit before changing records. This action never updates the dictionary or another window.
 
-Press a global hotkey to speak, then automatically transcribe, clean up, and paste at your cursor—restoring your clipboard afterward and fully freeing VRAM when idle.
+With AI proofreading enabled, local pause cleanup runs even when no candidate needs model review. Selection previews use a context-based draft before local inference. Include relevant context when selecting ambiguous terms. Check numeric changes in the preview before accepting.
+
+For 5–20 second local Breeze recordings with hotwords and the stock prompt, the recognizer uses a dictation-oriented prompt. In conservative mode a ready local Qwen model may suggest additional homophones for medium-length Chinese text without existing corrections. These appear in 辨識與學習 for review only. The optional local transcript log can include model suggestions.
 
 ## Features
 
@@ -62,8 +74,8 @@ Copy-Item hotwords.example.txt hotwords.txt
 ```
 
 ### Launch
-- **Background mode (no console window, recommended)**: Double-click `start_background.vbs` (or `啟動語音輸入_背景.vbs`)
-- **Debug mode (with console)**: Double-click `start_console.bat` (or `啟動語音輸入.bat`)
+- **Background mode (no console window, recommended)**: Double-click `start_background.vbs`
+- **Debug mode (with console)**: Double-click `start_console.bat`
 
 ---
 
@@ -73,9 +85,9 @@ After setup, run `.\.venv\Scripts\python.exe scripts\install_qwen_asr.py` in the
 
 ## 2. Usage
 
-Alpha.3 scopes corrections by clause. In conservative AI mode, explicitly approved term pairs can apply automatically in matching contexts, subject to safety checks. Older approvals without boundary information require confirmation again. Rejection takes effect immediately in the same context. Review suggestions from similar spellings and pronunciations in the tray. 修正並複製 updates the editor and clipboard without changing the dictionary or the original window. Identical repeated short clauses can share a single correction decision.
+The app scopes corrections by clause. In conservative AI mode, explicitly approved term pairs can apply automatically in matching contexts, subject to safety checks. Older approvals without boundary information require confirmation again. Rejection takes effect immediately in the same context. Review suggestions from similar spellings and pronunciations in the tray. 修正並複製 updates the editor and clipboard without changing the dictionary or the original window. Identical repeated short clauses can share a single correction decision.
 
-Alpha.2 blocks backend changes during active capture, mic tests and transcription. Restarting cleans leftover app-named scratch WAVs in the dedicated temporary directory. Opt-in diagnostics have a separate retention policy. Remote API endpoints require HTTPS and a key. Use direct URLs without redirects, embedded credentials, query strings or fragments. Plain HTTP is limited to loopback. When optional verification fails, suspicious results with protected numbers, negations or trading terms are held for review. Replay gate counts measure decisions before paste, and exclude unscored recordings.
+The app blocks backend changes during active capture, mic tests and transcription. Restarting cleans leftover app-named scratch WAVs in the dedicated temporary directory. Opt-in diagnostics have a separate retention policy. Remote API endpoints require HTTPS and a key. Use direct URLs without redirects, embedded credentials, query strings or fragments. Plain HTTP is limited to loopback. When optional verification fails, suspicious results with protected numbers, negations or trading terms are held for review. Replay gate counts measure decisions before paste, and exclude unscored recordings.
 
 
 Update requirements.txt dependencies in the project virtual environment before restarting. By default the model selects validated edits only. Enable full rewriting separately for filler removal. Local Breeze users with Qwen3-ASR installed can enable optional verification. Check tray history when conflicting results prevent paste. If verification fails the primary result may still be used.
@@ -176,9 +188,3 @@ Released under the **MIT License** ([LICENSE](LICENSE)). Built on the following 
 - **ASR Model**: [MediaTek-Research/Breeze-ASR-25](https://huggingface.co/MediaTek-Research/Breeze-ASR-25) (Apache 2.0), CTranslate2 conversion by [SoybeanMilk/faster-whisper-Breeze-ASR-25](https://huggingface.co/SoybeanMilk/faster-whisper-Breeze-ASR-25)
 - **Proofreading LLM**: [Qwen/Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) (Apache 2.0), GGUF by [unsloth/Qwen3.5-4B-GGUF](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF)
 - **Inference Engines**: [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (MIT), [CTranslate2](https://github.com/OpenNMT/CTranslate2) (MIT), [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT)
-
-The settings window follows the Windows app theme. In 辨識與學習, AI 校對 uses the same preview for the full editor and selected text up to 360 characters. Longer unselected text uses term analysis. The history list updates while you edit without overwriting your draft. Collapsing the manual correction controls remembers both fields for this record until the settings window closes. In selection mode only the selection goes to local Qwen. Recent records and differences update automatically. Use 手動修正 for manual pairs and 個人字典 for fixed replacements and clearing learned feedback. Check the preview before applying it. Undo with Ctrl+Z or copy your edit before changing records. This action never updates the dictionary or another window.
-
-With AI proofreading enabled, local pause cleanup runs even when no candidate needs model review. Selection previews use a context-based draft before local inference. Include relevant context when selecting ambiguous terms. Check numeric changes in the preview before accepting.
-
-For 5–20 second local Breeze recordings with hotwords and the stock prompt, the recognizer uses a dictation-oriented prompt. In conservative mode a ready local Qwen model may suggest additional homophones for medium-length Chinese text without existing corrections. These appear in 辨識與學習 for review only. The optional local transcript log can include model suggestions.

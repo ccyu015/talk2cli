@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    One-click Windows installer for Breeze Voice Input (Breeze-ASR-25 + Qwen3.5-4B).
+    One-click Windows installer for talk2cli (Breeze-ASR-25 + Qwen3.5-4B).
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File .\setup.ps1
     powershell -ExecutionPolicy Bypass -File .\setup.ps1 -SkipLLM
@@ -122,5 +122,5 @@ if (-not (Test-Path -LiteralPath $HwDst) -and (Test-Path -LiteralPath $HwSrc)) {
 
 Write-Host ""
 Write-Host "Setup complete!" -ForegroundColor Cyan
-Write-Host "Launch (background): Double-click start_background.vbs (or 啟動語音輸入_背景.vbs)" -ForegroundColor White
-Write-Host "Launch (console)   : Double-click start_console.bat (or 啟動語音輸入.bat)" -ForegroundColor White
+Write-Host "Launch (background): Double-click start_background.vbs" -ForegroundColor White
+Write-Host "Launch (console)   : Double-click start_console.bat" -ForegroundColor White

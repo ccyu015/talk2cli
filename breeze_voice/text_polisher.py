@@ -569,7 +569,7 @@ class LocalLLMPolisher:
                 "max_tokens": max_tokens,
                 "stream": False,
             }
-            headers = {"Content-Type": "application/json", "User-Agent": "breeze-voice-input/1.0"}
+            headers = {"Content-Type": "application/json", "User-Agent": "talk2cli/0.2.0-alpha.4"}
             if api_key:
                 headers["Authorization"] = f"Bearer {api_key}"
         else:
