@@ -202,6 +202,12 @@ Copy-Item hotwords.example.txt hotwords.txt
 
 ## 5. 批次轉錄 CLI 與測試指令
 
+請在 Windows 桌面環境從原始碼根目錄執行回歸測試，部分測試會短暫開啟 Tk 視窗。測試使用模擬模型回應，無法衡量實際語音辨識準確率。
+
+```powershell
+.\.venv\Scripts\python.exe -B -m unittest discover -v
+```
+
 ```powershell
 # 單檔批次轉錄（輸出 .txt / .srt / .json，執行結束即釋放 VRAM）
 .\.venv\Scripts\python.exe transcribe_breeze.py -f input.wav -of output_prefix

@@ -1,7 +1,7 @@
 # talk2cli
 勾選框標籤不加預設開關狀態，必要時寫在 README。
 Windows 台灣繁中聽寫。app.py 負責系統匣與錄音流程，breeze_voice/ 放辨識、貼上、設定和校對。preferences.py 使用 HUD 的 Tk 事件迴圈，learning.py 處理建議及確認後寫入。不可自動把建議寫入字典。僅在使用者啟用 dictation_log 後寫入 diagnostics/ 獨立文字日誌，預設關閉，保留七個日曆日。一般日誌不得記錄辨識內容。
-使用 Python 3.11 x64，setup.ps1 安裝，start_console.bat 啟動。執行 .venv\Scripts\python.exe -B -m unittest test_features。建置使用 .venv\Scripts\python.exe scripts/build_installer.py dist/talk2cli-Setup.exe。
+使用 Python 3.11 x64，setup.ps1 安裝，start_console.bat 啟動。執行 .venv\Scripts\python.exe -B -m unittest tests.test_features。建置使用 .venv\Scripts\python.exe scripts/build_installer.py dist/talk2cli-Setup.exe。
 所有版本沿用相同的除錯程式碼，發布時保留完整提交。只在本機 .git/info/exclude 排除 /.local-audio-debug，新工作目錄需另行設定。發布前確認開關檔、個人設定、錄音與日誌均不在 Git 及安裝包內。WAV 為重採樣後、增益前的語音，僅本次執行使用者另行勾選才保存。
 context_terms.py 提供依語境篩選的詞彙提示，不直接取代文字。台股、技術詞測試需包含貨幣緊縮等反例。左鍵點系統匣開啟最近紀錄，「只改本段」僅修改編輯框。「修正並加入熱詞」儲存正詞並嘗試定位單一修正位置。已用同段包含兩種緊縮語境的錄音回放測試，請保留混合語境與重複詞測試。
 手動去重多筆時顯示刪除行、保留行，空白與註解不計。四位以上純逐位中文數字統一為阿拉伯數字。手動分析僅記錄執行裝置、耗時與候選數或失敗狀態。
@@ -23,6 +23,12 @@ context_terms.py 提供依語境篩選的詞彙提示，不直接取代文字。
 - 跨模組改動、錄音隱私、校對安全或預覽版驗收時，請委派未參與該實作的 GPT-6.2 Sol High 或 GPT-6.3 Astra High 獨立審查。以只讀和合成資料為原則，回報可重現案例、影響、檔案位置及驗證缺口。優先分派真正獨立的工作，無須填滿所有名額。
 - 子代理只取得必要背景與程式碼，不傳遞使用者錄音、逐字稿、字典、設定、日誌或金鑰。使用全新上下文。主代理統一執行私人資料的離線回放與硬體測速，依序執行以避免資源競爭。未實測的改善不能宣稱已達成。
 - 主代理逐項複核發現，列明採納與否、測試結果及限制。每個可回復階段檢查暫存範圍後本機提交。只有主代理可管理提交與標籤。未獲明確授權不可推送、發布或改寫歷史。
+
+### 測試與發布審查
+
+- 自動化測試集中於 tests/。由專案根目錄執行 python -B -m unittest discover -v，核對收集數量、跳過原因及失敗案例。單獨執行範例為 python -B -m unittest tests.test_pipeline。
+- 跨模組或高風險變更由獨立測試代理設計反例及回歸測試，使用合成資料。驗證關鍵防護時，在隔離副本暫時移除防護，確認對應測試確實失敗。明列哪些行為使用模擬，辨識品質另以保留樣本評估。
+- 每次發布前由另一位未參與實作的代理唯讀檢查目錄、Git 追蹤及待推送範圍、隱私排除和安裝包清單。測試程式隨原始碼維護，不打包到安裝程式。主代理確認乾淨版本、實際測試與驗證缺口，發布仍依當次授權。
 
 ### 交接與用量
 主代理在大型工作開始和驗收時查看帳戶用量（如可用），分開記錄時間窗和重設時間。這是共享用量，不能估成個別代理或訊息的成本。無需常駐監測代理。

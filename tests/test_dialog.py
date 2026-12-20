@@ -28,8 +28,16 @@ class Dialogs(unittest.TestCase):
     def interact(self, name, inspect, open_dialog):
         failures = []
 
-        def respond():
-            dialog = self.parent.children[name]
+        def respond(attempt=0):
+            dialog = self.parent.children.get(name)
+            if dialog is None or not dialog.winfo_viewable():
+                if attempt < 100:
+                    self.parent.after(20, respond, attempt + 1)
+                    return
+                failures.append(AssertionError(f"{name} did not become visible"))
+                if dialog is not None:
+                    dialog.destroy()
+                return
             try:
                 inspect(dialog)
             except Exception as error:

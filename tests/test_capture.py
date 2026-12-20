@@ -27,7 +27,7 @@ class ScratchTests(unittest.TestCase):
                 "from breeze_voice.temp_audio import scratch_path; "
                 "from pathlib import Path; import os,sys; "
                 "scratch_path(Path(sys.argv[1])).write_bytes(b'fake'); os._exit(0)",
-                directory], check=True, cwd=Path(__file__).resolve().parent)
+                directory], check=True, cwd=Path(__file__).resolve().parents[1])
             self.assertEqual(len(list(base.iterdir())), 1)
             for name in ("clip_1700000000000.wav", "mic_test.wav", "unrelated.wav", "clip_12.wav"):
                 (base/name).touch()

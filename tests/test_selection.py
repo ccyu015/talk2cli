@@ -18,7 +18,8 @@ from breeze_voice import selection, settings_theme
 
 
 class Selection(unittest.TestCase):
-    def test_local_only(self):
+    @patch("breeze_voice.feedback.history", return_value=[])
+    def test_local_only(self, _history):
         model = Mock(is_api_mode=False, base_url="http://127.0.0.1:18432")
         with patch("breeze_voice.selection.open_without_redirect") as send:
             for result in ("取消部署","不要部署 50","不要部署 5"):

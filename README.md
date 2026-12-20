@@ -176,6 +176,12 @@ Global Hotkey (breeze_voice/hotkey_listener.py)
 
 ## 5. Batch Transcription CLI & Tests
 
+Run regression tests from the repository root on Windows with a desktop session. Some tests open temporary Tk windows. The suite uses simulated model responses and does not measure speech recognition accuracy.
+
+```powershell
+.\.venv\Scripts\python.exe -B -m unittest discover -v
+```
+
 ```powershell
 # One-shot batch audio transcription (outputs .txt, .srt, .json and frees VRAM on exit)
 .\.venv\Scripts\python.exe transcribe_breeze.py -f input.wav -of output_prefix

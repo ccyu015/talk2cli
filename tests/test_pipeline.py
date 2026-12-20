@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 from breeze_voice.pipeline import safe_change
 
 
@@ -29,7 +30,8 @@ class Safety(unittest.TestCase):
             self.assertIn(("金元","金源"),candidates("金元",["金源"],path))
             self.assertIn(("codecs","Codex"),candidates("codecs",["Codex"],path))
 
-    def test_negative_context(self):
+    @patch("breeze_voice.feedback.history", return_value=[])
+    def test_negative_context(self, _history):
         from breeze_voice.corrections import allowed
         for text,a,b in [("南京的天氣","南京","南電"),("央行政策緊縮","緊縮","景碩"),
                          ("ARM Cortex 處理器","Cortex","Codex"),("花園去蟲","去蟲","去重")]:
