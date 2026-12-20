@@ -35,6 +35,35 @@ class Safety(unittest.TestCase):
                          ("ARM Cortex 處理器","Cortex","Codex"),("花園去蟲","去蟲","去重")]:
             self.assertEqual(allowed(text, [(a,b)]),[])
 
+    def test_question_vs_refusal(self):
+        from breeze_voice.pipeline import Recognition, suspicious
+        for question, refusal in [("要不要存檔", "不要存檔"), ("會不會出錯", "不會出錯"),
+                                  ("可不可以離開", "不可以離開"), ("能不能播放", "不能播放"),
+                                  ("是不是今天", "不是今天"), ("有沒有收到", "沒有收到")]:
+            self.assertFalse(safe_change(question, refusal))
+            self.assertFalse(safe_change(refusal, question))
+            self.assertTrue(safe_change(question, question + "？"))
+            self.assertTrue(suspicious(Recognition(question, 0, "local"), 2))
+
+    def test_dense_short_review(self):
+        from unittest.mock import Mock
+        from breeze_voice.pipeline import Recognition, process, suspicious
+        from breeze_voice.config import AppConfig
+        text = "確認這份報告明天早上送出"
+        def primary(score):
+            return Recognition(text, 0, "local", (dict(avg_logprob=score, no_speech_prob=.01),))
+        self.assertFalse(suspicious(primary(-.1), 2.7))
+        self.assertFalse(suspicious(primary(-.4), 4.5))
+        worker, polish, words = Mock(), Mock(), Mock()
+        polish.polish.return_value = (text, 0, False)
+        for enabled, other, hold in [(True, "確認這份報告明天早上能不能送出", True),
+                                     (True, text + "。", False), (False, "不能送出", False)]:
+            worker.reset_mock()
+            worker.recognize.side_effect = [primary(-.4), Recognition(other, 0, "qwen_asr")]
+            result = process(None, AppConfig(second_pass=enabled), worker, polish, words, duration=2.7)
+            self.assertEqual(result.hold, hold)
+            self.assertEqual(worker.recognize.call_count, 2 if enabled else 1)
+
     def test_second_pass(self):
         from unittest.mock import Mock
         from breeze_voice.pipeline import Recognition, process

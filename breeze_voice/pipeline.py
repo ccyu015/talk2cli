@@ -23,7 +23,10 @@ class Result:
 
 
 _NUMBER = r"[\d零〇一二三四五六七八九十百千萬万億亿兆兩两]+"
+# Preserve the distinction between an A-not-A question and a refusal.
+_QUESTION = r"能不能|會不會|会不会|要不要|可不可以|行不行|好不好|是不是|有沒有|有没有|該不該|该不该|對不對|对不对|能否|是否|可否"
 _PROTECTED = re.compile(
+    rf"(?:{_QUESTION})|"
     rf"百分點|百分比|(?:百分之|千分之|萬分之|万分之)?(?:[+\-±正負负]\s*)?"
     rf"(?:{_NUMBER}(?:\s*[.,:/點点]\s*{_NUMBER})*|\.\s*{_NUMBER})"
     r"(?:\s*(?:%|‰|‱|趴|百分點|百分比|美元|元|股|張|张|手|倍|(?:percent|bps?)(?![a-z])))?"
@@ -60,6 +63,15 @@ def digits(text):
 
 
 def suspicious(result, duration):
+    # Short, densely decoded speech can lose syllables even when the mean
+    # log probability is well above the general rejection threshold.
+    if 0 < duration <= 4:
+        compact = re.sub(r"[\s，。！？、,.!?]", "", result.text)
+        if re.search(rf"{_QUESTION}|不要|不能|不可以|禁止|別再|勿", compact):
+            return True
+        if len(compact) >= 4 * duration and any(
+                seg["avg_logprob"] < -.35 for seg in result.segments):
+            return True
     return (invalid(result.text) or bool(digits(result.text))
             or any(seg["avg_logprob"] < -1 or seg["no_speech_prob"] > .6
                    for seg in result.segments)
