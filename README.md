@@ -8,6 +8,8 @@ Dictate Taiwanese Mandarin and mixed Chinese–English text into terminals, edit
 
 Formerly Breeze Voice Input. For a fresh install, run `talk2cli-Setup-v0.2.0-alpha.4.exe` with Python 3.11 x64 including Tcl/Tk installed. Setup downloads dependencies and about 5.42 GB of models. Choose a writable parent folder, then run `talk2cli/start_background.vbs`. For a source upgrade, exit the app, update the checkout and install the updated requirements. Back up local settings and vocabulary first.
 
+> The app interface is in Traditional Chinese. This guide gives each control’s English name first, followed by the label you’ll see in the app.
+
 ## Privacy and setup
 
 The privacy tab offers opt-in plaintext dictation logs in diagnostics/ (off by default). Raw ASR, rule output, AI output and final text are retained for seven local calendar days. Text logging alone does not retain audio. Disable to stop logging or clear the files from the same tab.
@@ -22,11 +24,17 @@ Left-click the tray microphone to review the latest dictation. Correct and add a
 
 ### Review and corrections
 
-The settings window follows the Windows app theme. In 辨識與學習, AI 校對 uses the same preview for the full editor and selected text up to 360 characters. Longer unselected text uses term analysis. The history list updates while you edit without overwriting your draft. Collapsing the manual correction controls remembers both fields for this record until the settings window closes. In selection mode only the selection goes to local Qwen. Recent records and differences update automatically. Use 手動修正 for manual pairs and 個人字典 for fixed replacements and clearing learned feedback. Check the preview before applying it. Undo with Ctrl+Z or copy your edit before changing records. This action never updates the dictionary or another window.
+The settings window follows your Windows theme. Left-click the tray microphone to open **Recognition & Learning (辨識與學習)**. The history list updates automatically without overwriting your draft.
+
+- **AI Proofreading (AI 校對)** previews corrections for up to 360 characters. Select a passage to send only that text to local Qwen. With nothing selected, the app previews the whole draft or suggests individual terms if the draft exceeds 360 characters. Review the changes before applying them. You can undo with Ctrl+Z.
+- **Manual Correction (手動修正)** lets you enter the original term and its replacement. Collapsing the controls preserves both fields for that record until you close the settings window.
+- **Personal Dictionary (個人字典)** lets you manage fixed replacements and clear learned feedback.
+
+Copy any edits you want to keep before switching records. Applying a preview changes only the editor.
 
 With AI proofreading enabled, local pause cleanup runs even when no candidate needs model review. Selection previews use a context-based draft before local inference. Include relevant context when selecting ambiguous terms. Check numeric changes in the preview before accepting.
 
-For 5–20 second local Breeze recordings with hotwords and the stock prompt, the recognizer uses a dictation-oriented prompt. In conservative mode a ready local Qwen model may suggest additional homophones for medium-length Chinese text without existing corrections. These appear in 辨識與學習 for review only. The optional local transcript log can include model suggestions.
+For 5–20 second local Breeze recordings with hotwords and the stock prompt, the recognizer uses a dictation-oriented prompt. In conservative mode a ready local Qwen model may suggest additional homophones for medium-length Chinese text without existing corrections. These appear in **Recognition & Learning (辨識與學習)** for review only. The optional local transcript log can include model suggestions.
 
 ## Features
 
@@ -81,11 +89,11 @@ Copy-Item hotwords.example.txt hotwords.txt
 
 ### Optional local Qwen3-ASR (experimental)
 
-After setup, run `.\.venv\Scripts\python.exe scripts\install_qwen_asr.py` in the project directory and restart. This downloads the CPU runtime and a [Qwen3-ASR 0.6B INT8 model](https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models) (~0.9 GB). Select it under 模型與校對 → 語音辨識後端. Breeze remains the default. Qwen3-ASR skips automatic gain and uses CPU even when text polishing uses GPU. Its optional vocabulary hints are off initially. Fixed replacements still apply. Recordings over 25 seconds are split near quiet points, which can cut words. Verify numbers and names before sending.
+After setup, run `.\.venv\Scripts\python.exe scripts\install_qwen_asr.py` in the project directory and restart. This downloads the CPU runtime and a [Qwen3-ASR 0.6B INT8 model](https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models) (~0.9 GB). Right-click the tray microphone and select **Models & Proofreading (模型與校對)** → **Speech Recognition Backend (語音辨識後端)** → Qwen3-ASR. Breeze remains the default. Qwen3-ASR skips automatic gain and uses CPU even when text polishing uses GPU. Its optional vocabulary hints are off initially. Fixed replacements still apply. Recordings over 25 seconds are split near quiet points, which can cut words. Verify numbers and names before sending.
 
 ## 2. Usage
 
-The app scopes corrections by clause. In conservative AI mode, explicitly approved term pairs can apply automatically in matching contexts, subject to safety checks. Older approvals without boundary information require confirmation again. Rejection takes effect immediately in the same context. Review suggestions from similar spellings and pronunciations in the tray. 修正並複製 updates the editor and clipboard without changing the dictionary or the original window. Identical repeated short clauses can share a single correction decision.
+The app scopes corrections by clause. In conservative AI mode, explicitly approved term pairs can apply automatically in matching contexts, subject to safety checks. Older approvals without boundary information require confirmation again. Rejection takes effect immediately in the same context. Review suggestions from similar spellings and pronunciations in the tray. **Correct & Copy (修正並複製)** applies the correction in the editor and copies the entire revised text to the clipboard. It leaves the dictionary and the original window unchanged. Identical repeated short clauses can share a single correction decision.
 
 The app blocks backend changes during active capture, mic tests and transcription. Restarting cleans leftover app-named scratch WAVs in the dedicated temporary directory. Opt-in diagnostics have a separate retention policy. Remote API endpoints require HTTPS and a key. Use direct URLs without redirects, embedded credentials, query strings or fragments. Plain HTTP is limited to loopback. When optional verification fails, suspicious results with protected numbers, negations or trading terms are held for review. Replay gate counts measure decisions before paste, and exclude unscored recordings.
 
