@@ -255,7 +255,7 @@ class Features(unittest.TestCase):
                     yield child
                     yield from descend(child)
             switch = next(w for w in descend(panel) if isinstance(w, tk.ttk.Checkbutton)
-                          and "保存辨識文字" in w["text"])
+                          and "儲存辨識文字" in w["text"])
             app.recorder.is_recording = app._busy_transcribing = False
             app._toggle_bool_setting.side_effect = lambda field: lambda: setattr(
                 app.cfg, field, not getattr(app.cfg, field))
@@ -263,7 +263,7 @@ class Features(unittest.TestCase):
             switch.invoke()
             self.assertTrue(app.cfg.dictation_log)
             audio = [w for w in descend(panel) if isinstance(w, tk.ttk.Checkbutton)
-                     and "同步保存" in w["text"]]
+                     and "同步儲存" in w["text"]]
             self.assertEqual(len(audio), int(developer))
             if developer:
                 audio[0].invoke()

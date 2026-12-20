@@ -43,9 +43,9 @@ class Setup {
             proc.UseShellExecute = false;
             using (var child = Process.Start(proc)) {
                 child.WaitForExit();
-                if (child.ExitCode != 0) throw new Exception("安裝未完成，請確認 Python 與網路，並從下列資料夾重跑 setup.ps1\n" + folder);
+                if (child.ExitCode != 0) throw new Exception("安裝未完成，請確認 Python 與網路，並從下列資料夾重新執行 setup.ps1\n" + folder);
             }
-            MessageBox.Show("安裝完成。請雙擊 start_background.vbs 啟動，再從系統匣開啟設定中心。",title);
+            MessageBox.Show("安裝完成。請點兩下 start_background.vbs 啟動，再從系統匣開啟設定中心。",title);
             Process.Start("explorer.exe", "\"" + folder + "\"");
             return 0;
         } catch (Exception e) {

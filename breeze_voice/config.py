@@ -5,6 +5,8 @@ import json
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+RECORDING_MODE_LABELS = {"hold": "按住說話", "toggle": "按一下開始，再按一下結束", "auto_stop": "停頓後自動結束"}
+
 APP_DIR = Path(__file__).resolve().parent.parent
 CONFIG_PATH = APP_DIR / "config.json"
 HOTWORDS_PATH = APP_DIR / "hotwords.txt"

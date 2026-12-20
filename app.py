@@ -31,7 +31,7 @@ from breeze_voice.audio_recorder import InputDeviceInfo, OnDemandRecorder, list_
 from breeze_voice.clipboard_paste import foreground_handle, paste_text_at_cursor, set_clipboard_text
 from breeze_voice.diagnostics import Diagnostics
 from breeze_voice import qwen_speech, pipeline, temp_audio
-from breeze_voice.config import APP_DIR, CONFIG_PATH, HOTWORDS_PATH, LOG_PATH, AppConfig, load_config, save_config
+from breeze_voice.config import RECORDING_MODE_LABELS, APP_DIR, CONFIG_PATH, HOTWORDS_PATH, LOG_PATH, AppConfig, load_config, save_config
 from breeze_voice.hotkey_listener import HOTKEY_PRESETS, GlobalHotkeyListener
 from breeze_voice.hotwords import HotwordsManager
 from breeze_voice.hud_overlay import FloatingHUD
@@ -888,10 +888,10 @@ class VoiceInputApp:
         if self._has_any_local_vram_loaded():
             self.worker.unload_vram()
             self.polisher.unload_vram()
-            self.hud.show("🧹 已手動釋放全部本機 VRAM（歸零）", bg="#262638", accent="#95A5A6", auto_hide_ms=1800)
+            self.hud.show("🧹 已釋放本機模型使用的顯示記憶體", bg="#262638", accent="#95A5A6", auto_hide_ms=1800)
         else:
             if self.worker.is_api_mode and (not self.cfg.llm_polish_enabled or self.polisher.is_api_mode):
-                self.hud.show("☁️ 目前為雲端 API 模式（0 MB VRAM）", bg="#1E1E2E", accent="#3498DB", auto_hide_ms=1800)
+                self.hud.show("☁️ 目前使用雲端服務", bg="#1E1E2E", accent="#3498DB", auto_hide_ms=1800)
                 return
             self.hud.show("🚀 正在載入本機模型...", bg="#1E1E2E", accent="#F1C40F", auto_hide_ms=2500)
             self.worker.start_async()
@@ -996,7 +996,7 @@ class VoiceInputApp:
             elif field == "llm_polish_enabled":
                 if not new_val:
                     self.polisher.unload_vram()
-                    self.hud.show("✨ 已關閉 AI 潤飾並釋放 LLM VRAM", bg="#262638", accent="#95A5A6", auto_hide_ms=1800)
+                    self.hud.show("✨ 已關閉 AI 校對並釋放模型使用的顯示記憶體", bg="#262638", accent="#95A5A6", auto_hide_ms=1800)
                 else:
                     if self.worker.is_loaded:
                         self.polisher.start_async()
@@ -1116,7 +1116,7 @@ class VoiceInputApp:
                     radio=True,
                 )
             )
-        mic_items.extend([Menu.SEPARATOR, MenuItem("🔄 重新掃描麥克風（插入/連藍牙後點此）", self._rescan_mics)])
+        mic_items.extend([Menu.SEPARATOR, MenuItem("🔄 重新偵測麥克風", self._rescan_mics)])
 
         # Hotkey submenu
         hotkey_items = [
@@ -1130,12 +1130,6 @@ class VoiceInputApp:
         ]
 
         # Recording mode submenu
-        rec_modes = [
-            ("hold", "按住說話（Hold / Push-to-Talk）"),
-            ("toggle", "點一下開／再點一下關（Toggle）"),
-            ("auto_stop", "點一下開／停頓自動結束（Auto-Stop）"),
-        ]
-        mode_labels = {"hold": "按住說話", "toggle": "點擊開關", "auto_stop": "停頓自動結束"}
         cur_mode = (self.cfg.recording_mode or "hold").lower()
         mode_items = [
             MenuItem(
@@ -1144,7 +1138,7 @@ class VoiceInputApp:
                 checked=lambda item, val=m: (self.cfg.recording_mode or "hold").lower() == val,
                 radio=True,
             )
-            for m, label in rec_modes
+            for m, label in RECORDING_MODE_LABELS.items()
         ]
 
         # ASR backend submenu
@@ -1186,10 +1180,10 @@ class VoiceInputApp:
 
         # Idle auto-unload submenu
         idle_options = [
-            (5, "閒置 5 分鐘自動釋放（推薦）"),
+            (5, "閒置 5 分鐘自動釋放"),
             (15, "閒置 15 分鐘自動釋放"),
             (30, "閒置 30 分鐘自動釋放"),
-            (-1, "每次貼上後立刻釋放（嚴格 On-Demand）"),
+            (-1, "每次貼上後立即釋放"),
             (0, "關閉（僅手動釋放）"),
         ]
         idle_items = [
@@ -1203,12 +1197,12 @@ class VoiceInputApp:
         ]
 
         vram_label = (
-            "🧹 手動釋放 VRAM（卸載本機模型）"
+            "🧹 釋放本機模型使用的顯示記憶體"
             if self._has_any_local_vram_loaded()
             else (
-                "☁️ 雲端模式（目前 0 MB VRAM）"
+                "☁️ 使用雲端服務"
                 if (self.worker.is_api_mode and (not self.cfg.llm_polish_enabled or self.polisher.is_api_mode))
-                else "🚀 載入本機模型（預熱）"
+                else "🚀 預先載入本機模型"
             )
         )
 
@@ -1227,7 +1221,7 @@ class VoiceInputApp:
 
         audio_menu = Menu(
             MenuItem("🎙️ 切換麥克風", Menu(*mic_items)),
-            MenuItem(f"🎚️ 錄音模式（{mode_labels.get(cur_mode, cur_mode)}）", Menu(*mode_items)),
+            MenuItem(f"🎚️ 錄音模式（{RECORDING_MODE_LABELS.get(cur_mode, cur_mode)}）", Menu(*mode_items)),
             MenuItem(f"⌨️ 熱鍵 ({self.cfg.hotkey})", Menu(*hotkey_items)),
             Menu.SEPARATOR,
             MenuItem("🧪 測試目前麥克風（錄 3 秒）", self._test_microphone),
@@ -1241,7 +1235,7 @@ class VoiceInputApp:
                 checked=lambda item: self.cfg.qwen_asr_hotwords,
                 visible=lambda item: self.worker.backend == "qwen_asr",
             ),
-            MenuItem("Breeze 可疑結果用千問複核", self._toggle_bool_setting("second_pass"),
+            MenuItem("用千問複核有疑慮的 Breeze 辨識結果", self._toggle_bool_setting("second_pass"),
                      checked=lambda item: self.cfg.second_pass,
                      visible=lambda item: self.worker.backend == "local" and qwen_speech.available()),
             MenuItem(
@@ -1249,9 +1243,9 @@ class VoiceInputApp:
                 self._toggle_bool_setting("llm_polish_enabled"),
                 checked=lambda item: self.cfg.llm_polish_enabled,
             ),
-            MenuItem("允許全文潤飾與去贅詞", self._toggle_bool_setting("full_rewrite"),
+            MenuItem("允許潤飾全文並刪除贅詞", self._toggle_bool_setting("full_rewrite"),
                      checked=lambda item: self.cfg.full_rewrite),
-            MenuItem(f"🧠 後處理校對後端（{backend_short}）", Menu(*llm_backend_items)),
+            MenuItem(f"🧠 文字校對後端（{backend_short}）", Menu(*llm_backend_items)),
             Menu.SEPARATOR,
             MenuItem("⏱️ 閒置自動釋放 VRAM", Menu(*idle_items)),
             MenuItem(
@@ -1263,12 +1257,12 @@ class VoiceInputApp:
 
         settings_menu = Menu(
             MenuItem(
-                "📋 保留原剪貼簿（貼上後還原）",
+                "📋 貼上後還原剪貼簿",
                 self._toggle_bool_setting("restore_clipboard"),
                 checked=lambda item: self.cfg.restore_clipboard,
             ),
             MenuItem(
-                "🖥️ 終端機智慧貼上（Ctrl+Shift+V）",
+                "🖥️ 自動選擇終端機的貼上快捷鍵",
                 self._toggle_bool_setting("smart_terminal_paste"),
                 checked=lambda item: self.cfg.smart_terminal_paste,
             ),
@@ -1278,7 +1272,7 @@ class VoiceInputApp:
                 checked=lambda item: self.cfg.enforce_traditional_chinese,
             ),
             MenuItem(
-                "💬 顯示浮動狀態提示 (HUD)",
+                "💬 顯示浮動狀態提示（HUD）",
                 self._toggle_bool_setting("show_hud"),
                 checked=lambda item: self.cfg.show_hud,
             ),

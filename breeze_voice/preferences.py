@@ -7,6 +7,7 @@ import threading
 import tkinter as tk
 from tkinter import ttk
 
+from .config import RECORDING_MODE_LABELS
 from .context_terms import classified_terms, correction_span
 from .learning import duplicate_preview, differences, local_candidates, save_words, valid, word_key
 from .settings_theme import apply as apply_theme, confirm_selection, message, follow, prefers_dark, reveal, scrolled_text
@@ -173,7 +174,7 @@ def show(root, app, keys, icon=None):
         controls.pack(fill="x")
         manual_button.configure(text="收合手動修正")
         src.focus_set()
-        tips.set("「原詞」填上方原文中的字詞，「改成」填正詞。「修正並複製」會複製整段。")
+        tips.set("在「原詞」輸入要替換的字詞，在「改成」輸入正確的寫法。「修正並複製」會複製整段。")
 
     def select(event=None):
         nonlocal selected_pair, manual
@@ -202,7 +203,7 @@ def show(root, app, keys, icon=None):
         if pairs:
             choices.current(0)
         select()
-        tips.set("請檢查詞界，必要時補成完整詞。" if pairs else "目前沒有建議，可直接編輯或按「AI 校對」。")
+        tips.set("請確認要替換的字詞是否完整。" if pairs else "目前沒有建議，可直接編輯或按「AI 校對」。")
 
     def confirmed_terms(value):
         return classified_terms(raw, value)[0]
@@ -376,7 +377,7 @@ def show(root, app, keys, icon=None):
     def learn():
         a, b = src.get().strip(), dst.get().strip()
         if not valid(b):
-            return alert("請確認正詞。")
+            return alert("請確認「改成」欄位的內容。")
         if baseline != content():
             return alert("請先儲存個人字典的編輯。")
         line = b
@@ -388,7 +389,7 @@ def show(root, app, keys, icon=None):
                 edit.replace(f"1.0+{span[0]}c", f"1.0+{span[1]}c", b)
             offered[:] = [p for p in offered if p != (a,b)]
             display([item for item in pairs if item != (a, b)])
-            note = "已修正本段" if span else ("本段已含正詞" if b in value else "請手動確認本段位置")
+            note = "已修正本段" if span else ("這段文字已包含修正後的字詞" if b in value else "請確認要修改的位置")
             tips.set(("字典已有" if exists else "已加入字典") + f"「{line}」 · {note}")
 
     def feedback_action(accept):
@@ -414,7 +415,7 @@ def show(root, app, keys, icon=None):
         elif (a,b) in corrections.allowed(scope, [(a,b)], feedback):
             tips.set("已記住語境，" + ("已修正本段" if where else "請確認本段文字"))
         else:
-            tips.set("已記錄選擇，詞界或保護規則限制自動修改，請確認本段文字。")
+            tips.set("已記住你的選擇。這次無法安全地自動替換，請確認這段文字。")
 
     def clear_feedback():
         if ask("清除所有本機語境確認及拒絕紀錄？個人熱詞會保留。"):
@@ -507,7 +508,7 @@ def show(root, app, keys, icon=None):
         value = edit.get("1.0", "end-1c")
         if not a or not b:
             (src if not a else dst).focus_set()
-            return alert("請在「原詞」填入上方文字中要替換的字詞，並在「改成」填入正詞。\n\n"
+            return alert("請在「原詞」填入上方文字中要替換的字詞，並在「改成」填入正確的寫法。\n\n"
                          "「修正並複製」會替換後複製整段。只想複製現有文字，請按「複製修正版」。")
         if a == b:
             return alert("「原詞」與「改成」相同，請在「改成」輸入不同的文字。")
@@ -559,9 +560,9 @@ def show(root, app, keys, icon=None):
         sync()
         box.bind("<<ComboboxSelected>>", change)
 
-    modes = {"hold": "按住說話", "toggle": "點擊切換", "auto_stop": "停頓結束"}
+    modes = RECORDING_MODE_LABELS
     setting("錄音模式", "recording_mode", modes, lambda v: app._select_recording_mode(v, modes[v]))
-    setting("快捷鍵", "hotkey", dict(keys), app._select_hotkey)
+    setting("熱鍵", "hotkey", dict(keys), app._select_hotkey)
     setting("閒置釋放", "idle_unload_minutes", {-1:"每次結束", 0:"不自動釋放", 5:"5 分鐘", 15:"15 分鐘"}, app._set_idle_unload)
     def toggle(title, attr):
         state = tk.BooleanVar(window, getattr(app.cfg, attr))
@@ -570,7 +571,7 @@ def show(root, app, keys, icon=None):
                 apply(app._toggle_bool_setting(attr))
             state.set(getattr(app.cfg, attr))
         ttk.Checkbutton(row(prefs), text=title, variable=state, command=change).pack(side="left")
-    toggle("顯示錄音浮窗", "show_hud")
+    toggle("顯示浮動狀態提示（HUD）", "show_hud")
     toggle("AI 校對（使用目前設定的後端）", "llm_polish_enabled")
     toggle("貼上後還原剪貼簿", "restore_clipboard")
     ttk.Label(prefs, textvariable=backend_status).pack(anchor="w", pady=4)
@@ -604,17 +605,17 @@ def show(root, app, keys, icon=None):
                 audio.set(False)
             audio_switch.configure(state="normal" if enabled.get() else "disabled")
 
-    ttk.Checkbutton(row(privacy), text="保存辨識文字日誌",
+    ttk.Checkbutton(row(privacy), text="儲存辨識文字日誌",
                     variable=enabled, command=change_logging).pack(side="left")
-    label(privacy, "開啟後從下一次錄音開始，將原文、規則處理、AI 校對與最終文字存為本機明文。")
+    label(privacy, "從下次錄音起，原文、各階段的校對結果和最終文字會以明文儲存在這台電腦。")
     if developer:
-        audio_switch = ttk.Checkbutton(row(privacy), text="同步保存除錯錄音（僅本次執行）",
+        audio_switch = ttk.Checkbutton(row(privacy), text="同步儲存除錯錄音（僅本次執行）",
                                        variable=audio, command=change_audio,
                                        state="normal" if enabled.get() else "disabled")
         audio_switch.pack(side="left")
-        label(privacy, "錄音為本機 WAV，可能包含旁人聲音。關閉文字日誌或重啟後停止保存。")
-    label(privacy, "保留今天及前六天，啟動和跨日時自動清理。")
-    label(privacy, "關閉只停止新增。清除僅影響此功能的資料，不影響個人字典或最近紀錄。")
+        label(privacy, "WAV 錄音可能包含旁人的聲音。關閉文字日誌或重新啟動程式後，就會停止儲存錄音。")
+    label(privacy, "只保留今天和前六天的資料。程式會在啟動時或換日後清理舊檔。")
+    label(privacy, "關閉後不再新增檔案。清除日誌和錄音不會刪除個人字典或最近紀錄。")
 
     def open_folder():
         try:
