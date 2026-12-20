@@ -262,7 +262,8 @@ def _set_raw_format(fmt: int, data: bytes) -> bool:
     return True
 
 
-def set_clipboard_text(text: str, exclude_from_history: bool = False) -> bool:
+def set_clipboard_text(text: str, exclude_from_history: bool = False, *,
+                       rollback: dict[int, bytes] | None = None) -> bool:
     """Put UTF-16LE Unicode text into the Windows clipboard.
 
     When `exclude_from_history=True`, marks the temporary paste so Windows 10/11
@@ -273,8 +274,13 @@ def set_clipboard_text(text: str, exclude_from_history: bool = False) -> bool:
         logger.error("Could not open clipboard to set text.")
         return False
     try:
-        user32.EmptyClipboard()
+        if not user32.EmptyClipboard():
+            return False
         if not _set_raw_format(CF_UNICODETEXT, encoded):
+            # Restore while the clipboard is still locked by this writer.
+            for fmt, data in (rollback or {}).items():
+                if data and not _set_raw_format(fmt, data):
+                    logger.warning("Could not recover clipboard format %s", fmt)
             return False
         if exclude_from_history:
             zero_dword = (0).to_bytes(4, "little")
@@ -363,7 +369,7 @@ def inspect_foreground_window() -> tuple[str, bool]:
         kernel32.CloseHandle(h_proc)
 
 
-def send_paste_chord(method: str = "ctrl+v") -> None:
+def send_paste_chord(method: str = "ctrl+v") -> bool:
     """Release stray Alt/Shift modifiers and inject Ctrl+V, Ctrl+Shift+V, or Shift+Insert."""
     inputs: list[INPUT] = []
     for mod_vk in (VK_RMENU, VK_LMENU, VK_MENU, VK_SHIFT):
@@ -404,6 +410,21 @@ def send_paste_chord(method: str = "ctrl+v") -> None:
     sent = user32.SendInput(len(inputs), arr, ctypes.sizeof(INPUT))
     if sent != len(inputs):
         logger.warning("SendInput (%s) sent %d/%d events (err=%d)", method, sent, len(inputs), ctypes.get_last_error())
+        # Release only keys pressed by the accepted prefix. Never retry the paste.
+        pressed = []
+        for event in inputs[:sent]:
+            key = event.union.ki
+            if key.dwFlags & KEYEVENTF_KEYUP:
+                if key.wVk in pressed:
+                    pressed.remove(key.wVk)
+            else:
+                pressed.append(key.wVk)
+        if pressed:
+            releases = (INPUT * len(pressed))(*(_make_key_input(vk, True) for vk in reversed(pressed)))
+            if user32.SendInput(len(releases), releases, ctypes.sizeof(INPUT)) != len(releases):
+                logger.warning("Could not release all injected keys")
+        return False
+    return True
 
 
 def send_ctrl_v() -> None:
@@ -458,7 +479,7 @@ def paste_text_at_cursor(
             method = "ctrl+shift+v"
 
     saved = snapshot_clipboard() if restore else {}
-    if not set_clipboard_text(text, exclude_from_history=restore):
+    if not set_clipboard_text(text, exclude_from_history=restore, rollback=saved):
         return PasteResult(ok=False, method=method, target_process=exe_name)
 
     seq_after_set = user32.GetClipboardSequenceNumber()
@@ -467,7 +488,9 @@ def paste_text_at_cursor(
         if restore and user32.GetClipboardSequenceNumber() == seq_after_set:
             restore_clipboard(saved)
         return PasteResult(ok=False, method="focus_changed")
-    send_paste_chord(method)
+    if user32.GetClipboardSequenceNumber() != seq_after_set:
+        return PasteResult(ok=False, method="clipboard_changed", target_process=exe_name)
+    sent = send_paste_chord(method)
 
     if restore:
         delay_s = max(0.08, restore_delay_ms / 1000.0)
@@ -479,4 +502,4 @@ def paste_text_at_cursor(
                 restore_clipboard(saved)
 
         threading.Thread(target=_restore_later, name="breeze-clip-restore", daemon=True).start()
-    return PasteResult(ok=True, method=method, target_process=exe_name)
+    return PasteResult(ok=sent, method=method, target_process=exe_name)

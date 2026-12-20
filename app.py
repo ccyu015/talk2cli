@@ -37,15 +37,6 @@ from breeze_voice.hotwords import HotwordsManager
 from breeze_voice.hud_overlay import FloatingHUD
 from breeze_voice.text_polisher import LocalLLMPolisher
 
-# Configure rotating file logging (caps total log disk usage at ~6 MB automatically)
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-    handlers=[
-        RotatingFileHandler(LOG_PATH, maxBytes=2 * 1024 * 1024, backupCount=2, encoding="utf-8"),
-        logging.StreamHandler(sys.stderr),
-    ],
-)
 logger = logging.getLogger("breeze.app")
 
 CREATE_NO_WINDOW = 0x08000000
@@ -711,6 +702,8 @@ class VoiceInputApp:
                     accent="#F39C12",
                     auto_hide_ms=2600,
                 )
+            elif not paste_res.ok:
+                self.hud.show("⚠️ 無法確認貼上，請先檢查輸入框，再從最近紀錄取回文字", auto_hide_ms=3500)
             else:
                 preview = text if len(text) <= 24 else text[:23] + "…"
                 self.hud.show(f"✅ {preview}", bg="#162920", accent="#2ECC71", auto_hide_ms=1200)
@@ -1385,4 +1378,13 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    # Configure rotating file logging (caps total log disk usage at ~6 MB automatically)
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+        handlers=[
+            RotatingFileHandler(LOG_PATH, maxBytes=2 * 1024 * 1024, backupCount=2, encoding="utf-8"),
+            logging.StreamHandler(sys.stderr),
+        ],
+    )
     sys.exit(main())
